@@ -9,7 +9,7 @@
         "name": "Login_Users",
         "position": {
           "x": 80,
-          "y": 120
+          "y": 110
         },
         "width": 463,
         "bgColor": "#0f172a",
@@ -81,12 +81,93 @@
               "col_live_1797663482473_3_rc": "false"
             }
           }
-        ]
+        ],
+        "stepOrder": 1
+      },
+      {
+        "id": "tbl_v_1797666846675_ryt",
+        "name": "Orders",
+        "position": {
+          "x": 607,
+          "y": 110
+        },
+        "width": 298,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_v_1797666846675_0",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_v_1797666846675_1",
+            "name": "name",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [],
+        "stepOrder": 2
+      },
+      {
+        "id": "tbl_v_1797666881068_pf1",
+        "name": "Orders_2",
+        "position": {
+          "x": 80,
+          "y": 378
+        },
+        "width": 313,
+        "bgColor": "#0c1b18",
+        "borderColor": "#059669",
+        "accentColor": "#10b981",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_v_1797666881068_0",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_v_1797666881068_1",
+            "name": "name",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [],
+        "stepOrder": 3
       }
     ],
     "relationships": [],
     "indexes": [],
-    "updatedAt": "2026-12-19T07:42:41.725Z",
+    "updatedAt": "2026-12-19T07:54:42.096Z",
     "isTotalProjectLinked": true,
     "liveLinks": [
       {

@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   hashLocalPassword,
+  isLikelySpeechEcho,
   isLoopbackUrl,
   normalizeOllamaUrl,
   runLocalOfflineCommand,
+  runSpeechDiagnostics,
 } from './localOfflineAgent';
+import {
+  isStaticHostingHostname,
+  resetBackendCheckCacheForTests,
+} from '../lib/backendStatus';
 import { convertProjectToFormat } from './codeConverter';
 import { buildVisualDataFlow } from './dataFlowBuilder';
 import {
@@ -1020,6 +1026,50 @@ test('Offline local voice command engine, Ollama loopback guard, and local salte
   assert.equal(h1, h2);
   assert.notEqual(h1, h3);
   assert.ok(!h1.includes('secret123'));
+});
+
+test('Speech echo suppression, Tamil greeting intent, Web Speech diagnostics, and Vercel static-host bypass', () => {
+  const ecom = createEcommerceStarterProject();
+
+  // 1. Tamil greeting ("ஹலோ டாக்கிங் தமிழ்.") gets concise Tamil greeting instead of long fallback
+  const taGreet = runLocalOfflineCommand('ஹலோ டாக்கிங் தமிழ்.', ecom, 'auto');
+  assert.equal(taGreet.engine, 'local_offline');
+  assert.equal(taGreet.functionCalls.length, 0);
+  assert.ok(taGreet.text.includes('வணக்கம்'));
+  assert.ok(!taGreet.text.includes('Settings-ல் Ollama'));
+
+  // Empty project Tamil greeting suggests creating Users table
+  const emptyProj = { ...ecom, tables: [] };
+  const taEmptyGreet = runLocalOfflineCommand('ஹலோ டாக்கிங் தமிழ்.', emptyProj, 'ta');
+  assert.ok(taEmptyGreet.text.includes('வணக்கம்'));
+  assert.ok(taEmptyGreet.text.includes('Create table Users'));
+
+  // 2. Echo detector catches exact and partial speaker-to-mic echoes in Tamil & English
+  const lastSpoken =
+    'ஆஃப்லைன் வாய்ஸ் ரெடியாக உள்ளது (0 டேபிள்கள்). "Create table Orders" என்று முயற்சி செய்யுங்கள்.';
+  assert.equal(
+    isLikelySpeechEcho('ஆஃப்லைன் வாய்ஸ் ரெடியாக உள்ளது. பூஜ்ஜியம் டேபிள்', lastSpoken),
+    true
+  );
+  assert.equal(isLikelySpeechEcho('Create table Orders', 'Creating new table Orders.'), true);
+  // Genuine new user command must NOT be suppressed as echo
+  assert.equal(isLikelySpeechEcho('Add email column to Users', lastSpoken), false);
+  assert.equal(isLikelySpeechEcho('Fix errors and security', 'Creating new table Orders.'), false);
+
+  // 3. runSpeechDiagnostics safely reports capabilities without throwing in Node/non-browser contexts
+  const diag = runSpeechDiagnostics('ta');
+  assert.equal(diag.recommendedLang, 'ta-IN');
+  assert.equal(diag.speechSynthesisSupported, false);
+  assert.equal(diag.speechRecognitionSupported, false);
+  assert.equal(diag.voiceCount, 0);
+
+  // 4. Static host detection prevents /api/health 404 calls on Vercel / Netlify / Pages
+  assert.equal(isStaticHostingHostname('data-x-studio.vercel.app'), true);
+  assert.equal(isStaticHostingHostname('preview.netlify.app'), true);
+  assert.equal(isStaticHostingHostname('app.pages.dev'), true);
+  assert.equal(isStaticHostingHostname('localhost'), false);
+  assert.equal(isStaticHostingHostname('127.0.0.1'), false);
+  resetBackendCheckCacheForTests();
 });
 
 

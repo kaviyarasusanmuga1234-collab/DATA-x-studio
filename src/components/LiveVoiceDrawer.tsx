@@ -20,11 +20,13 @@ import {
   type VoicePreviewContext,
 } from '../engine/voiceActions';
 import {
-  getSpeechRecognitionCtor,
+  createSpeechRecognitionInstance,
+  isLikelySpeechEcho,
   runLocalOfflineCommand,
   sendPromptToOllama,
   speakLocally,
   stopLocalSpeech,
+  type SpeechRecognitionLike,
 } from '../engine/localOfflineAgent';
 import type { AiEngineSettings } from './AiModelSettingsModal';
 import { checkBackendAvailable } from '../lib/backendStatus';
@@ -127,16 +129,11 @@ export function LiveVoiceDrawer({
   const [toolLogs, setToolLogs] = useState<VoiceToolCallLog[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const recognitionRef = useRef<{
-    lang: string;
-    continuous: boolean;
-    interimResults: boolean;
-    onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-    onerror: ((ev: { error?: string }) => void) | null;
-    onend: (() => void) | null;
-    start: () => void;
-    stop: () => void;
-  } | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const isLocalSpeakingRef = useRef(false);
+  const speakCooldownUntilRef = useRef(0);
+  const lastSpokenTextRef = useRef('');
+  const localRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiSettingsRef = useRef(aiSettings);
   aiSettingsRef.current = aiSettings;
   const activeAiModeRef = useRef(activeAiMode);
@@ -248,6 +245,12 @@ export function LiveVoiceDrawer({
     }
     activeSourcesRef.current.clear();
     aiSpeakingUntilRef.current = 0;
+    isLocalSpeakingRef.current = false;
+    speakCooldownUntilRef.current = 0;
+    if (localRestartTimerRef.current !== null) {
+      clearTimeout(localRestartTimerRef.current);
+      localRestartTimerRef.current = null;
+    }
     if (outputCtxRef.current) {
       nextStartTimeRef.current = outputCtxRef.current.currentTime;
     } else {
@@ -328,7 +331,13 @@ export function LiveVoiceDrawer({
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        if (recognitionRef.current.abort) {
+          recognitionRef.current.abort();
+        } else {
+          recognitionRef.current.stop();
+        }
       } catch {
         // ignore
       }
@@ -467,6 +476,32 @@ export function LiveVoiceDrawer({
     }
   }, []);
 
+  const scheduleLocalRecognitionRestart = useCallback((delayMs = 700) => {
+    if (localRestartTimerRef.current !== null) {
+      clearTimeout(localRestartTimerRef.current);
+      localRestartTimerRef.current = null;
+    }
+    localRestartTimerRef.current = setTimeout(() => {
+      localRestartTimerRef.current = null;
+      if (
+        !isVoiceActiveRef.current ||
+        activeAiModeRef.current === 'gemini' ||
+        mutedRef.current ||
+        isLocalSpeakingRef.current
+      ) {
+        return;
+      }
+      const rec = recognitionRef.current;
+      if (!rec) return;
+      rec.lang = voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US';
+      try {
+        rec.start();
+      } catch {
+        // ignore already-started race
+      }
+    }, delayMs);
+  }, []);
+
   const processLocalOrOllamaPrompt = useCallback(
     async (rawText: string) => {
       const txt = rawText.trim();
@@ -474,8 +509,14 @@ export function LiveVoiceDrawer({
       sealNextBubbleRef.current = { user: true, gemini: true };
       appendTranscript('user', txt);
 
-      const detectedLang = detectSpokenLanguageSwitch(txt);
+      const detectedLang =
+        detectSpokenLanguageSwitch(txt) ||
+        (/[\u0B80-\u0BFF]|டாக்கிங் தமிழ்|தமிழ்/i.test(txt) ? 'ta' : null);
       if (detectedLang && detectedLang !== voiceLanguageRef.current) {
+        voiceLanguageRef.current = detectedLang;
+        if (recognitionRef.current) {
+          recognitionRef.current.lang = detectedLang === 'ta' ? 'ta-IN' : 'en-US';
+        }
         onVoiceLanguageChangeRef.current?.(detectedLang);
       }
 
@@ -530,15 +571,43 @@ export function LiveVoiceDrawer({
       const finalMsg = [replyText, ...summaries].filter(Boolean).join(' · ') || 'Done.';
       sealNextBubbleRef.current = { user: true, gemini: true };
       appendTranscript('gemini', finalMsg);
+
       if (!speakerMutedRef.current && (cfg?.autoSpeakReplies ?? true)) {
+        // Pause SpeechRecognition before speaking so mic never transcribes the assistant's own audio
+        lastSpokenTextRef.current = finalMsg;
+        isLocalSpeakingRef.current = true;
+        speakCooldownUntilRef.current = Date.now() + 2500;
+        if (recognitionRef.current) {
+          try {
+            if (recognitionRef.current.abort) {
+              recognitionRef.current.abort();
+            } else {
+              recognitionRef.current.stop();
+            }
+          } catch {
+            // ignore
+          }
+        }
         speakLocally(finalMsg, {
           voiceURI: cfg?.localVoiceURI || undefined,
           rate: cfg?.localVoiceRate ?? 1,
           lang: voiceLanguageRef.current,
+          onStart: () => {
+            isLocalSpeakingRef.current = true;
+          },
+          onEnd: () => {
+            isLocalSpeakingRef.current = false;
+            speakCooldownUntilRef.current = Date.now() + 700;
+            scheduleLocalRecognitionRestart(750);
+          },
+          onError: () => {
+            isLocalSpeakingRef.current = false;
+            speakCooldownUntilRef.current = Date.now() + 500;
+          },
         });
       }
     },
-    [appendTranscript]
+    [appendTranscript, scheduleLocalRecognitionRestart]
   );
 
   const startLocalVoiceSession = useCallback(() => {
@@ -548,8 +617,10 @@ export function LiveVoiceDrawer({
     setStatus('live');
     startWaveformLoop();
 
-    const SpeechRec = getSpeechRecognitionCtor();
-    if (!SpeechRec) {
+    const rec = createSpeechRecognitionInstance(
+      voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US'
+    );
+    if (!rec) {
       setMicAvailable(false);
       appendTranscript(
         'system',
@@ -561,16 +632,23 @@ export function LiveVoiceDrawer({
     }
 
     try {
-      const rec = new SpeechRec();
-      rec.continuous = true;
-      rec.interimResults = false;
-      rec.lang = voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US';
       rec.onresult = (ev) => {
         if (mutedRef.current) return;
-        const last = ev.results[ev.results.length - 1];
-        if (last && last.isFinal && last[0]?.transcript) {
-          void processLocalOrOllamaPrompt(last[0].transcript);
+        // Strict anti-echo guard: drop anything heard during SpeechSynthesis playback or cooldown window
+        const synthBusy =
+          typeof window !== 'undefined' &&
+          'speechSynthesis' in window &&
+          (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+        if (isLocalSpeakingRef.current || synthBusy || Date.now() < speakCooldownUntilRef.current) {
+          return;
         }
+        const last = ev.results[ev.results.length - 1];
+        const transcript = last && last.isFinal ? last[0]?.transcript?.trim() : '';
+        if (!transcript) return;
+        if (isLikelySpeechEcho(transcript, lastSpokenTextRef.current)) {
+          return;
+        }
+        void processLocalOrOllamaPrompt(transcript);
       };
       rec.onerror = (ev) => {
         if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
@@ -578,12 +656,14 @@ export function LiveVoiceDrawer({
         }
       };
       rec.onend = () => {
-        if (isVoiceActiveRef.current && activeAiModeRef.current !== 'gemini' && recognitionRef.current) {
-          try {
-            rec.start();
-          } catch {
-            // ignore restart race
-          }
+        if (
+          isVoiceActiveRef.current &&
+          activeAiModeRef.current !== 'gemini' &&
+          recognitionRef.current &&
+          !isLocalSpeakingRef.current &&
+          !mutedRef.current
+        ) {
+          scheduleLocalRecognitionRestart(250);
         }
       };
       rec.start();
@@ -602,7 +682,7 @@ export function LiveVoiceDrawer({
         'Offline Local Voice ready in Chat + Local Speaker mode (zero API key required).'
       );
     }
-  }, [appendTranscript, processLocalOrOllamaPrompt, startWaveformLoop, stopSession]);
+  }, [appendTranscript, processLocalOrOllamaPrompt, scheduleLocalRecognitionRestart, startWaveformLoop, stopSession]);
 
   const startLiveSession = useCallback(async () => {
     if (activeAiModeRef.current === 'local_voice' || activeAiModeRef.current === 'ollama') {
@@ -1016,21 +1096,44 @@ export function LiveVoiceDrawer({
             >
               {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
-            <select
-              id="live-voice-preset-select"
-              name="liveVoicePreset"
-              aria-label="Gemini Live voice"
-              disabled={status === 'live' || status === 'connecting'}
-              value={voiceName}
-              onChange={(e) => setVoiceName(e.target.value)}
-              className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 disabled:opacity-50"
-            >
-              {VOICE_PRESETS.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+            {activeAiMode === 'gemini' ? (
+              <select
+                id="live-voice-preset-select"
+                name="liveVoicePreset"
+                aria-label="Gemini Live voice"
+                disabled={status === 'live' || status === 'connecting'}
+                value={voiceName}
+                onChange={(e) => setVoiceName(e.target.value)}
+                className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 disabled:opacity-50"
+              >
+                {VOICE_PRESETS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                id="live-voice-lang-select"
+                name="liveVoiceLanguage"
+                data-testid="live-voice-lang-select"
+                aria-label="Offline voice language"
+                value={voiceLanguage}
+                onChange={(e) => {
+                  const nextLang = e.target.value as VoiceLanguageCode;
+                  voiceLanguageRef.current = nextLang;
+                  if (recognitionRef.current) {
+                    recognitionRef.current.lang = nextLang === 'ta' ? 'ta-IN' : 'en-US';
+                  }
+                  onVoiceLanguageChangeRef.current?.(nextLang);
+                }}
+                className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+              >
+                <option value="auto">Auto (EN / TA)</option>
+                <option value="ta">தமிழ் (ta-IN)</option>
+                <option value="en">English (en-US)</option>
+              </select>
+            )}
           </div>
         </div>
 

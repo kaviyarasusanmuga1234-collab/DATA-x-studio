@@ -241,6 +241,30 @@ export function runLocalOfflineCommand(
     };
   }
 
+  // 0. Greetings & language-switch acknowledgement (prevents long fallback text on "Hello talking Tamil" / "ஹலோ டாக்கிங் தமிழ்")
+  const isGreeting =
+    /^(hi|hello|hey|good morning|good afternoon|good evening|vanakkam|halo|namaste|வணக்கம்|ஹலோ|நலமா)\b/i.test(
+      lower
+    ) || /(how are you|talking tamil|speak tamil|டாக்கிங் தமிழ்|தமிழ் பேச|தமிழில் பேச)/i.test(lower);
+  const hasExplicitAction =
+    /(create|add|delete|remove|drop|fix|export|zip|sql|connect|preview|arrange|switch|mysql|postgres|sqlite|table|column)/i.test(
+      lower
+    );
+  if (isGreeting && !hasExplicitAction) {
+    const wantsTaNow = tamil || /(tamil|தமிழ்)/i.test(lower);
+    return {
+      text: wantsTaNow
+        ? project.tables.length > 0
+          ? `வணக்கம்! நான் தமிழ்ல தயாராக இருக்கிறேன் (${project.tables.length} டேபிள்கள் உள்ளன). டேபிள் உருவாக்க, காலம் சேர்க்க அல்லது பிழை சரிசெய்ய சொல்லுங்கள்.`
+          : 'வணக்கம்! நான் தமிழ்ல தயாராக இருக்கிறேன். தொடங்க "Create table Users" என்று சொல்லுங்கள்.'
+        : project.tables.length > 0
+          ? `Hello! I'm ready (${project.tables.length} tables loaded). Ask me to create a table, add a column, connect wires, or fix errors.`
+          : 'Hello! I am ready. Say "Create table Users" to get started.',
+      functionCalls: [],
+      engine: 'local_offline',
+    };
+  }
+
   // 1. Dialect switch
   if (/(mysql|postgres|postgresql|sqlite|mariadb|sql server|mssql)/i.test(lower) && /(switch|change|use|set|maathu|maarru|mode)/i.test(lower)) {
     const dialect = lower.includes('mysql')
@@ -403,21 +427,110 @@ export function runLocalOfflineCommand(
   };
 }
 
-/** Browser-native zero-API-key TTS helper */
+let activeLocalUtterance: SpeechSynthesisUtterance | null = null;
+let activeSpeechSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function normalizeForEchoCheck(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Detects when browser SpeechRecognition accidentally transcribes the assistant's
+ * own SpeechSynthesis playback (e.g., speaker-to-mic acoustic feedback loop).
+ */
+export function isLikelySpeechEcho(transcript: string, lastSpokenText: string): boolean {
+  const normTranscript = normalizeForEchoCheck(transcript);
+  const normSpoken = normalizeForEchoCheck(lastSpokenText);
+  if (!normTranscript || !normSpoken) return false;
+  if (normTranscript.length < 4) return false;
+  if (normSpoken.includes(normTranscript)) return true;
+
+  const spokenWords = new Set(normSpoken.split(' ').filter((w) => w.length >= 2));
+  const transcriptWords = normTranscript.split(' ').filter((w) => w.length >= 2);
+  if (transcriptWords.length === 0) return false;
+  let hits = 0;
+  for (const w of transcriptWords) {
+    if (spokenWords.has(w)) hits += 1;
+  }
+  return hits / transcriptWords.length >= 0.6;
+}
+
+export interface SpeechDiagnosticsReport {
+  speechSynthesisSupported: boolean;
+  speechRecognitionSupported: boolean;
+  voiceCount: number;
+  tamilVoiceAvailable: boolean;
+  englishVoiceAvailable: boolean;
+  secureContext: boolean;
+  recommendedLang: 'ta-IN' | 'en-US';
+}
+
+export function runSpeechDiagnostics(preferredLang: VoiceLanguageCode = 'auto'): SpeechDiagnosticsReport {
+  const hasWindow = typeof window !== 'undefined';
+  const speechSynthesisSupported = hasWindow && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
+  const speechRecognitionSupported = hasWindow && getSpeechRecognitionCtor() !== null;
+  let voices: SpeechSynthesisVoice[] = [];
+  if (speechSynthesisSupported) {
+    try {
+      voices = window.speechSynthesis.getVoices() || [];
+    } catch {
+      voices = [];
+    }
+  }
+  const tamilVoiceAvailable = voices.some((v) => v.lang.toLowerCase().startsWith('ta'));
+  const englishVoiceAvailable = voices.some((v) => v.lang.toLowerCase().startsWith('en'));
+  const secureContext = hasWindow ? Boolean(window.isSecureContext) : false;
+  return {
+    speechSynthesisSupported,
+    speechRecognitionSupported,
+    voiceCount: voices.length,
+    tamilVoiceAvailable,
+    englishVoiceAvailable,
+    secureContext,
+    recommendedLang: preferredLang === 'ta' ? 'ta-IN' : 'en-US',
+  };
+}
+
+function clearSpeechSafetyTimer(): void {
+  if (activeSpeechSafetyTimer !== null) {
+    clearTimeout(activeSpeechSafetyTimer);
+    activeSpeechSafetyTimer = null;
+  }
+}
+
+/** Browser-native zero-API-key TTS helper with GC protection and lifecycle callbacks */
 export function speakLocally(
   text: string,
   options?: {
     voiceURI?: string;
     rate?: number;
     lang?: string;
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: (reason?: string) => void;
   }
 ): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+  const cleanText = text.replace(/```[\s\S]*?```/g, '').trim();
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !cleanText) {
+    options?.onEnd?.();
+    return;
+  }
   try {
+    clearSpeechSafetyTimer();
+    activeLocalUtterance = null;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, '').trim());
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    activeLocalUtterance = utter;
     const voices = window.speechSynthesis.getVoices();
-    const wantsTamil = /[\u0B80-\u0BFF]/.test(text) || options?.lang === 'ta';
+    const wantsTamil = /[\u0B80-\u0BFF]/.test(cleanText) || options?.lang === 'ta';
     utter.lang = wantsTamil ? 'ta-IN' : 'en-US';
     utter.rate = Math.max(0.7, Math.min(1.5, options?.rate ?? 1));
 
@@ -427,14 +540,48 @@ export function speakLocally(
     } else if (wantsTamil) {
       const taVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ta'));
       if (taVoice) utter.voice = taVoice;
+    } else {
+      const enVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+      if (enVoice) utter.voice = enVoice;
     }
+
+    let finished = false;
+    const finalize = (isError: boolean, reason?: string) => {
+      if (finished) return;
+      finished = true;
+      clearSpeechSafetyTimer();
+      if (activeLocalUtterance === utter) {
+        activeLocalUtterance = null;
+      }
+      if (isError) {
+        options?.onError?.(reason);
+      }
+      options?.onEnd?.();
+    };
+
+    utter.onstart = () => {
+      options?.onStart?.();
+    };
+    utter.onend = () => finalize(false);
+    utter.onerror = (ev) => finalize(true, ev.error);
+
+    // Fallback safety timer in case a browser drops the utterance `onend` event
+    const maxDurationMs = Math.max(2500, Math.min(20000, cleanText.length * 140));
+    activeSpeechSafetyTimer = setTimeout(() => finalize(false), maxDurationMs);
+
+    options?.onStart?.();
     window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speech synthesis restrictions
+  } catch (err) {
+    activeLocalUtterance = null;
+    clearSpeechSafetyTimer();
+    options?.onError?.(err instanceof Error ? err.message : 'speech_error');
+    options?.onEnd?.();
   }
 }
 
 export function stopLocalSpeech(): void {
+  clearSpeechSafetyTimer();
+  activeLocalUtterance = null;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
@@ -443,7 +590,7 @@ export function stopLocalSpeech(): void {
   }
 }
 
-export function getSpeechRecognitionCtor(): (new () => {
+export interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -452,12 +599,29 @@ export function getSpeechRecognitionCtor(): (new () => {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
-}) | null {
+  abort?: () => void;
+}
+
+export function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   if (typeof window === 'undefined') return null;
   const w = window as unknown as Record<string, unknown>;
   return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as ReturnType<
     typeof getSpeechRecognitionCtor
   >;
+}
+
+export function createSpeechRecognitionInstance(lang: 'ta-IN' | 'en-US' = 'en-US'): SpeechRecognitionLike | null {
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) return null;
+  try {
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.lang = lang;
+    return rec;
+  } catch {
+    return null;
+  }
 }
 
 /** Local salted SHA-256 helper for workspace account login (never stores plaintext passwords) */

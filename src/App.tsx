@@ -3469,6 +3469,7 @@ export default function App() {
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-[#070912] text-slate-900 dark:text-slate-100">
       {/* Pinned Top-Right User Profile & Movable Voice Communication Control */}
       <div
+        data-testid="pinned-topright-controls"
         className="fixed top-1.5 right-3 z-[60] flex items-center gap-2"
         onKeyDown={(e) => {
           if (e.key === 'Escape' && e.currentTarget.contains(document.activeElement)) {
@@ -3889,17 +3890,18 @@ export default function App() {
 
       {menuBarOpen && (
         <>
-          {/* Minimal Icon-First Jarvis Studio Header (padded right for pinned Profile + Voice controls) */}
+          {/* Minimal Icon-First Studio Header (reserved right padding matches pinned Mic/Settings/Profile controls) */}
           <header
+            data-testid="topbar-header"
             className={`min-h-12 sm:h-12 py-1 sm:py-0 pl-2.5 sm:pl-4 ${
               voiceMicPos
                 ? liveVoiceActive && !liveVoicePopupOpen
-                  ? 'pr-36 sm:pr-36'
-                  : 'pr-24 sm:pr-28'
+                  ? 'pr-[148px]'
+                  : 'pr-[108px]'
                 : liveVoiceActive && !liveVoicePopupOpen
-                  ? 'pr-48 sm:pr-48'
-                  : 'pr-36 sm:pr-40'
-            } border-b border-slate-200 dark:border-[#1E223D] bg-white/95 dark:bg-[#0B0D18]/95 backdrop-blur-md flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 shrink-0 z-30`}
+                  ? 'pr-[192px]'
+                  : 'pr-[152px]'
+            } border-b border-slate-200 dark:border-[#1E223D] bg-white/95 dark:bg-[#0B0D18]/95 backdrop-blur-md flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-30 overflow-hidden`}
           >
             <div className="flex items-center gap-2 shrink-0 min-w-0">
               {activeView === 'designer' && (
@@ -3932,16 +3934,16 @@ export default function App() {
                   SchemaPulse
                 </span>
               </a>
-              <span className="hidden md:inline text-slate-300 dark:text-slate-600">/</span>
-              <span className="hidden md:inline text-xs font-medium text-slate-600 dark:text-slate-400 truncate max-w-[140px]">
+              <span className="hidden xl:inline text-slate-300 dark:text-slate-600">/</span>
+              <span className="hidden xl:inline text-xs font-medium text-slate-600 dark:text-slate-400 truncate max-w-[140px]">
                 {activeProject.name}
               </span>
             </div>
 
-            {/* Center: Compact Search + Centered Jarvis Icon Capsule */}
-            <div className="order-last basis-full sm:order-none sm:basis-auto flex items-center gap-2 min-w-0">
+            {/* Center: Compact Search + Centered Icon Capsule */}
+            <div className="order-last basis-full sm:order-none sm:basis-auto flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
               {activeView === 'designer' && (
-                <div className="relative flex items-center flex-1 sm:flex-none">
+                <div className="relative flex items-center flex-1 sm:flex-none min-w-0">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="top-toolbar-search-input"
@@ -3952,7 +3954,7 @@ export default function App() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search..."
                     aria-label="Search tables and columns"
-                    className="h-7 pl-7 pr-9 text-xs rounded-lg border border-slate-300 dark:border-[#252B48] bg-slate-50 dark:bg-[#111528] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-violet-500 w-full sm:w-40 xl:w-48"
+                    className="h-7 pl-7 pr-8 text-xs rounded-lg border border-slate-300 dark:border-[#252B48] bg-slate-50 dark:bg-[#111528] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-violet-500 w-full sm:w-28 lg:w-40 xl:w-48"
                   />
                   {searchQuery.trim() && (
                     <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -4084,8 +4086,11 @@ export default function App() {
               </nav>
             </div>
 
-            {/* Right: Minimal Icon-First Actions (Voice Circle sits pinned at top-right beyond pr-14) */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {/* Right: Minimal Icon-First Actions (scrollable inside reserved header bounds so icons never collide with pinned Mic/Settings/Profile) */}
+            <div
+              data-testid="topbar-right-actions"
+              className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
               <button
                 type="button"
                 data-testid="validation-health-badge"
@@ -4168,7 +4173,7 @@ export default function App() {
                 onClick={() => setAiSettingsModalOpen(true)}
                 aria-label="AI Engine Settings"
                 title="AI Engine & Voice Model Settings"
-                className="hidden sm:inline-flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-500/50 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors shrink-0"
+                className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-500/50 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors shrink-0"
               >
                 <Cpu className="w-3.5 h-3.5" />
               </button>
