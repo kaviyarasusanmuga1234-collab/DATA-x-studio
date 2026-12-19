@@ -326,6 +326,8 @@ function TableNodeComponent({ data, selected }: NodeProps<TableFlowNode>) {
                         />
                       )}
                       <input
+                        id={`col-name-${table.id}-${col.id}`}
+                        name={`colName_${table.id}_${col.id}`}
                         type="text"
                         value={col.name}
                         aria-label={`Column name ${col.name} in ${table.name}`}
@@ -402,6 +404,8 @@ function TableNodeComponent({ data, selected }: NodeProps<TableFlowNode>) {
                               className="w-8 h-8 rounded object-cover border border-slate-300 dark:border-slate-700 shrink-0"
                             />
                             <input
+                              id={`cell-${table.id}-${row.id}-${col.id}`}
+                              name={`cell_${table.id}_${row.id}_${col.id}`}
                               type="text"
                               value={strVal}
                               aria-label={`${table.name} row ${rIdx + 1} ${col.name}`}
@@ -427,6 +431,8 @@ function TableNodeComponent({ data, selected }: NodeProps<TableFlowNode>) {
                         ) : (
                           <div className="flex items-center">
                             <input
+                              id={`cell-${table.id}-${row.id}-${col.id}`}
+                              name={`cell_${table.id}_${row.id}_${col.id}`}
                               type="text"
                               value={strVal}
                               placeholder={isImageCol ? 'Image path...' : 'Type value...'}

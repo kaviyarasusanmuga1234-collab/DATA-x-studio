@@ -27,6 +27,7 @@ import {
   stopLocalSpeech,
 } from '../engine/localOfflineAgent';
 import type { AiEngineSettings } from './AiModelSettingsModal';
+import { checkBackendAvailable } from '../lib/backendStatus';
 import type { DatabaseProject } from '../types/schema';
 
 export interface VoiceToolCallLog {
@@ -613,6 +614,18 @@ export function LiveVoiceDrawer({
     setStatus('connecting');
     setMicAvailable(false);
 
+    // On static hosts like Vercel (no persistent Express WebSocket server), fall back automatically
+    // to Offline Local Voice so voice communication always works cleanly without errors.
+    const backendOk = await checkBackendAvailable();
+    if (!backendOk) {
+      startLocalVoiceSession();
+      appendTranscript(
+        'system',
+        'Static host detected (e.g. Vercel): switched automatically to Offline Local Voice (browser SpeechRecognition + local Tamil/English engine, zero API key).'
+      );
+      return;
+    }
+
     try {
       if (typeof AudioContext !== 'undefined') {
         const outputCtx = new AudioContext({ sampleRate: 24000 });
@@ -730,7 +743,15 @@ export function LiveVoiceDrawer({
       };
 
       ws.onerror = () => {
-        setErrorMsg('Live audio stream unavailable — text commands still work below via Gemini.');
+        if (!readyRef.current) {
+          startLocalVoiceSession();
+          appendTranscript(
+            'system',
+            'Gemini Live WebSocket unavailable — switched automatically to Offline Local Voice.'
+          );
+          return;
+        }
+        setErrorMsg('Live audio stream interrupted — text commands still work below.');
         setStatus('error');
         readyRef.current = false;
       };
@@ -996,6 +1017,8 @@ export function LiveVoiceDrawer({
               {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
             <select
+              id="live-voice-preset-select"
+              name="liveVoicePreset"
               aria-label="Gemini Live voice"
               disabled={status === 'live' || status === 'connecting'}
               value={voiceName}
@@ -1095,6 +1118,8 @@ export function LiveVoiceDrawer({
         className="p-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center gap-1.5 bg-white dark:bg-slate-900"
       >
         <input
+          id="live-voice-text-input"
+          name="liveVoicePrompt"
           type="text"
           data-testid="live-voice-text-input"
           value={textPrompt}

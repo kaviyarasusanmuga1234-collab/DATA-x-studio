@@ -853,6 +853,8 @@ export function ComponentsSidebar({
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="components-sidebar-search"
+              name="componentsFilter"
               type="text"
               value={drawerFilter}
               onChange={(e) => setDrawerFilter(e.target.value)}

@@ -1,5 +1,6 @@
 import type { DatabaseProject } from '../types/schema';
 import type { VoiceLanguageCode } from './voiceActions';
+import { checkBackendAvailable } from '../lib/backendStatus';
 
 export interface LocalActionCall {
   name: string;
@@ -51,17 +52,23 @@ export async function detectOllamaServer(
 ): Promise<OllamaDetectionResult> {
   const url = normalizeOllamaUrl(rawUrl);
 
-  // Attempt 1: Backend loopback proxy (clean, zero browser console errors when server runs locally)
-  try {
-    const resp = await fetch(`/api/ollama/status?url=${encodeURIComponent(url)}`);
-    if (resp.ok) {
-      const data = (await resp.json()) as OllamaDetectionResult;
-      if (data.available) {
-        return { ...data, url, source: 'server' };
+  // Attempt 1: Backend loopback proxy (clean, zero browser console errors when Express server runs locally)
+  const hasBackend = await checkBackendAvailable();
+  if (hasBackend) {
+    try {
+      const resp = await fetch(`/api/ollama/status?url=${encodeURIComponent(url)}`);
+      if (resp.ok) {
+        const ct = resp.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = (await resp.json()) as OllamaDetectionResult;
+          if (data.available) {
+            return { ...data, url, source: 'server' };
+          }
+        }
       }
+    } catch {
+      // fall through to optional direct browser probe
     }
-  } catch {
-    // fall through to optional direct browser probe
   }
 
   // Attempt 2: Direct browser fetch only when hosted on a remote domain (cloud UI -> user's local Ollama)

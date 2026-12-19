@@ -18,6 +18,7 @@ import {
   stopLocalSpeech,
 } from '../engine/localOfflineAgent';
 import { buildVoiceSystemInstruction, type VoiceLanguageCode, type VoicePreviewContext } from '../engine/voiceActions';
+import { checkBackendAvailable } from '../lib/backendStatus';
 
 interface ChatBubble {
   id: string;
@@ -112,6 +113,10 @@ export function QuickTextChatPopup({
         }
       } else if (activeMode === 'gemini') {
         try {
+          const backendOk = await checkBackendAvailable();
+          if (!backendOk) {
+            throw new Error('Static host — running locally');
+          }
           const resp = await fetch('/api/ai/live-command', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -288,6 +293,8 @@ export function QuickTextChatPopup({
       >
         <input
           ref={inputRef}
+          id="quick-chat-command-input"
+          name="quickChatCommand"
           type="text"
           data-testid="quick-chat-input"
           value={input}

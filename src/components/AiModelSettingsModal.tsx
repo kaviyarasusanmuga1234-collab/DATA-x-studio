@@ -26,6 +26,7 @@ import {
   speakLocally,
   type OllamaDetectionResult,
 } from '../engine/localOfflineAgent';
+import { checkBackendAvailable } from '../lib/backendStatus';
 import type { UserProfileData } from './UserProfileModal';
 
 export type AiEngineMode = 'local_voice' | 'ollama' | 'gemini';
@@ -147,14 +148,29 @@ export function AiModelSettingsModal({
     setSession(getActiveLocalSession());
     setAuthMessage(null);
 
-    // Check server Gemini status (never returns raw key)
-    fetch('/api/ai/status')
-      .then((r) => r.json())
-      .then((d: { geminiConfigured?: boolean; geminiModel?: string }) => {
-        setGeminiConfigured(Boolean(d.geminiConfigured));
-        if (d.geminiModel) setGeminiModelName(d.geminiModel);
-      })
-      .catch(() => setGeminiConfigured(false));
+    // Check server Gemini status safely (never returns raw key, skips cleanly on static hosts like Vercel)
+    void checkBackendAvailable().then((hasBackend) => {
+      if (!hasBackend) {
+        setGeminiConfigured(false);
+        return;
+      }
+      fetch('/api/ai/status')
+        .then(async (r) => {
+          if (!r.ok) return null;
+          const ct = r.headers.get('content-type') || '';
+          if (!ct.includes('application/json')) return null;
+          return (await r.json()) as { geminiConfigured?: boolean; geminiModel?: string };
+        })
+        .then((d) => {
+          if (!d) {
+            setGeminiConfigured(false);
+            return;
+          }
+          setGeminiConfigured(Boolean(d.geminiConfigured));
+          if (d.geminiModel) setGeminiModelName(d.geminiModel);
+        })
+        .catch(() => setGeminiConfigured(false));
+    });
 
     // Populate local OS speech synthesis voices (100% offline, zero API key)
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -427,6 +443,8 @@ export function AiModelSettingsModal({
                     <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">Display Name</span>
                       <input
+                        id="settings-auth-name"
+                        name="displayName"
                         type="text"
                         required
                         data-testid="settings-auth-name"
@@ -441,6 +459,8 @@ export function AiModelSettingsModal({
                   <label className="block space-y-1">
                     <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">Email</span>
                     <input
+                      id="settings-auth-email"
+                      name="accountEmail"
                       type="email"
                       required
                       data-testid="settings-auth-email"
@@ -454,6 +474,8 @@ export function AiModelSettingsModal({
                   <label className="block space-y-1">
                     <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">Password</span>
                     <input
+                      id="settings-auth-password"
+                      name="accountPassword"
                       type="password"
                       required
                       minLength={4}
@@ -570,6 +592,8 @@ export function AiModelSettingsModal({
                 </div>
 
                 <input
+                  id="settings-ollama-url"
+                  name="ollamaUrl"
                   type="text"
                   data-testid="ollama-url-input"
                   value={ollamaUrl}
@@ -589,6 +613,8 @@ export function AiModelSettingsModal({
                     </div>
                     {ollamaStatus.models.length > 0 ? (
                       <select
+                        id="settings-ollama-model"
+                        name="ollamaModel"
                         data-testid="ollama-model-select"
                         value={ollamaModel || ollamaStatus.models[0]}
                         onChange={(e) => {
@@ -719,6 +745,8 @@ export function AiModelSettingsModal({
                   <span>Local System Voice (No API Key)</span>
                 </span>
                 <select
+                  id="settings-local-voice"
+                  name="localVoiceURI"
                   data-testid="local-voice-select"
                   value={localVoiceURI}
                   onChange={(e) => setLocalVoiceURI(e.target.value)}
@@ -739,6 +767,8 @@ export function AiModelSettingsModal({
                   <span className="font-mono text-cyan-500">{localVoiceRate.toFixed(1)}x</span>
                 </div>
                 <input
+                  id="settings-local-voice-rate"
+                  name="localVoiceRate"
                   type="range"
                   min={0.7}
                   max={1.5}
@@ -754,6 +784,8 @@ export function AiModelSettingsModal({
                   Speak replies aloud automatically
                 </span>
                 <input
+                  id="settings-auto-speak-replies"
+                  name="autoSpeakReplies"
                   type="checkbox"
                   checked={autoSpeakReplies}
                   onChange={(e) => setAutoSpeakReplies(e.target.checked)}
@@ -781,6 +813,8 @@ export function AiModelSettingsModal({
                   <Mic className="w-3.5 h-3.5 text-violet-400" />
                   <span>Gemini Voice:</span>
                   <select
+                    id="settings-gemini-voice-profile"
+                    name="geminiVoiceProfile"
                     value={voiceModel}
                     onChange={(e) => setVoiceModel(e.target.value)}
                     className="h-7 px-2 rounded-lg border border-slate-300 dark:border-[#252B48] bg-slate-50 dark:bg-[#13172B] text-[11px]"

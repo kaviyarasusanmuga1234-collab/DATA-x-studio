@@ -92,6 +92,8 @@ export function UserProfileModal({
                 Avatar Image URL
               </label>
               <input
+                id="profile-avatar-url"
+                name="avatarUrl"
                 type="url"
                 value={avatarUrl}
                 onChange={(e) => setAvatarUrl(e.target.value)}
@@ -107,6 +109,8 @@ export function UserProfileModal({
               <span>Full Name</span>
             </div>
             <input
+              id="profile-full-name"
+              name="fullName"
               type="text"
               required
               value={name}
@@ -121,6 +125,8 @@ export function UserProfileModal({
               <span>Professional Role</span>
             </div>
             <input
+              id="profile-role"
+              name="professionalRole"
               type="text"
               required
               value={role}
@@ -135,6 +141,8 @@ export function UserProfileModal({
               <span>Professional Bio</span>
             </div>
             <textarea
+              id="profile-bio"
+              name="professionalBio"
               rows={3}
               value={bio}
               onChange={(e) => setBio(e.target.value)}

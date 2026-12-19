@@ -95,6 +95,7 @@ import { QuickTextChatPopup } from './components/QuickTextChatPopup';
 import { TimeMachineDiffModal } from './components/TimeMachineDiffModal';
 import { UserProfileModal, type UserProfileData } from './components/UserProfileModal';
 import { CanvasZoomCommand, WorkspaceCanvas } from './components/WorkspaceCanvas';
+import { checkBackendAvailable } from './lib/backendStatus';
 import { buildConnectedProjectZipBlob, triggerZipBlobDownload } from './engine/projectZipExporter';
 import { hardenDatabaseProject, runUnifiedFixAndHarden } from './engine/securityPentester';
 import {
@@ -688,21 +689,24 @@ export default function App() {
   useEffect(() => {
     const hasLocal = Boolean(localStorage.getItem(LS_PROJECTS_KEY));
     if (hasLocal) return;
-    fetch('/api/projects')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.projects && Array.isArray(data.projects) && data.projects.length > 0) {
-          const first = data.projects[0];
-          setProjects(data.projects);
-          setActiveProjectId(first.id);
-          setOpenTabIds((prev) => (prev.includes(first.id) ? prev : [first.id]));
-          setSelectedTableIds(first.tables?.[0]?.id ? [first.tables[0].id] : []);
-          setSelectedColumnId(first.tables?.[0]?.columns?.[0]?.id ?? null);
-        }
-      })
-      .catch(() => {
-        // Offline / fallback keeps default project
-      });
+    void checkBackendAvailable().then((hasBackend) => {
+      if (!hasBackend) return;
+      fetch('/api/projects')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.projects && Array.isArray(data.projects) && data.projects.length > 0) {
+            const first = data.projects[0];
+            setProjects(data.projects);
+            setActiveProjectId(first.id);
+            setOpenTabIds((prev) => (prev.includes(first.id) ? prev : [first.id]));
+            setSelectedTableIds(first.tables?.[0]?.id ? [first.tables[0].id] : []);
+            setSelectedColumnId(first.tables?.[0]?.columns?.[0]?.id ?? null);
+          }
+        })
+        .catch(() => {
+          // Offline / fallback keeps default project
+        });
+    });
   }, []);
 
   // Auto-save to localStorage
@@ -842,15 +846,18 @@ export default function App() {
     uiAdjusterOpen,
   ]);
 
-  // Debounced auto-save to Express backend
+  // Debounced auto-save to Express backend (skipped on static hosts like Vercel where localStorage persists state)
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetch('/api/projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: activeProject }),
-      }).catch(() => {
-        // silent background sync
+      void checkBackendAvailable().then((hasBackend) => {
+        if (!hasBackend) return;
+        fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project: activeProject }),
+        }).catch(() => {
+          // silent background sync
+        });
       });
     }, 900);
     return () => clearTimeout(timer);
@@ -866,6 +873,8 @@ export default function App() {
     let cancelled = false;
     const interval = setInterval(async () => {
       try {
+        const hasBackend = await checkBackendAvailable();
+        if (!hasBackend || cancelled) return;
         const res = await fetch('/api/projects');
         if (!res.ok || cancelled) return;
         const data = await res.json();
@@ -3087,17 +3096,20 @@ export default function App() {
   }, [snapshotsByProject]);
 
   useEffect(() => {
-    fetch(`/api/snapshots/${encodeURIComponent(activeProject.id)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.snapshots) && data.snapshots.length > 0) {
-          setSnapshotsByProject((prev) => ({
-            ...prev,
-            [activeProject.id]: data.snapshots as SchemaSnapshot[],
-          }));
-        }
-      })
-      .catch(() => {});
+    void checkBackendAvailable().then((hasBackend) => {
+      if (!hasBackend) return;
+      fetch(`/api/snapshots/${encodeURIComponent(activeProject.id)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (Array.isArray(data?.snapshots) && data.snapshots.length > 0) {
+            setSnapshotsByProject((prev) => ({
+              ...prev,
+              [activeProject.id]: data.snapshots as SchemaSnapshot[],
+            }));
+          }
+        })
+        .catch(() => {});
+    });
   }, [activeProject.id]);
 
   const filteredProjectForCanvas = useMemo(() => {
@@ -3119,11 +3131,14 @@ export default function App() {
       const snap = createSchemaSnapshot(activeProject, currentList, label);
       const nextList = [snap, ...currentList].slice(0, 30);
       setSnapshotsByProject((prev) => ({ ...prev, [activeProject.id]: nextList }));
-      fetch(`/api/snapshots/${encodeURIComponent(activeProject.id)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ snapshot: snap }),
-      }).catch(() => {});
+      void checkBackendAvailable().then((hasBackend) => {
+        if (!hasBackend) return;
+        fetch(`/api/snapshots/${encodeURIComponent(activeProject.id)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snapshot: snap }),
+        }).catch(() => {});
+      });
       recordLiveActivity('code_sync', `Saved schema snapshot v${snap.versionNumber}: ${snap.label}`);
       showBanner('info', `Saved snapshot v${snap.versionNumber} ("${snap.label}").`);
     },
@@ -3929,6 +3944,8 @@ export default function App() {
                 <div className="relative flex items-center flex-1 sm:flex-none">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    id="top-toolbar-search-input"
+                    name="schemaSearch"
                     type="text"
                     data-testid="top-toolbar-search"
                     value={searchQuery}
@@ -4347,6 +4364,8 @@ export default function App() {
 
             {/* Hidden File & Folder Inputs */}
             <input
+              id="studio-import-folder-input"
+              name="importProjectFolder"
               ref={folderInputRef}
               type="file"
               multiple
@@ -4362,6 +4381,8 @@ export default function App() {
               }}
             />
             <input
+              id="studio-import-file-input"
+              name="importProjectFile"
               ref={fileInputRef}
               type="file"
               accept=".html,.htm,.tsx,.jsx,.css,.js,.ts,.csv,.json,.sql,.txt"
