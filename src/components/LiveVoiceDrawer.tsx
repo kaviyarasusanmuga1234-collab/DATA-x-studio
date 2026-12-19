@@ -21,7 +21,9 @@ import {
 } from '../engine/voiceActions';
 import {
   createSpeechRecognitionInstance,
+  getSpeechErrorMessage,
   isLikelySpeechEcho,
+  isSpeechSynthesisBusy,
   runLocalOfflineCommand,
   sendPromptToOllama,
   speakLocally,
@@ -134,6 +136,9 @@ export function LiveVoiceDrawer({
   const speakCooldownUntilRef = useRef(0);
   const lastSpokenTextRef = useRef('');
   const localRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recRestartAttemptsRef = useRef(0);
+  const recFatalErrorRef = useRef(false);
+  const recLangFallbackUsedRef = useRef(false);
   const aiSettingsRef = useRef(aiSettings);
   aiSettingsRef.current = aiSettings;
   const activeAiModeRef = useRef(activeAiMode);
@@ -481,25 +486,35 @@ export function LiveVoiceDrawer({
       clearTimeout(localRestartTimerRef.current);
       localRestartTimerRef.current = null;
     }
+    if (recFatalErrorRef.current || recRestartAttemptsRef.current >= 3) {
+      return;
+    }
+    const backoff = Math.min(2400, delayMs + recRestartAttemptsRef.current * 450);
     localRestartTimerRef.current = setTimeout(() => {
       localRestartTimerRef.current = null;
       if (
         !isVoiceActiveRef.current ||
         activeAiModeRef.current === 'gemini' ||
         mutedRef.current ||
-        isLocalSpeakingRef.current
+        isLocalSpeakingRef.current ||
+        recFatalErrorRef.current
       ) {
         return;
       }
       const rec = recognitionRef.current;
       if (!rec) return;
-      rec.lang = voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US';
+      rec.lang = recLangFallbackUsedRef.current
+        ? 'en-US'
+        : voiceLanguageRef.current === 'ta'
+          ? 'ta-IN'
+          : 'en-US';
       try {
+        recRestartAttemptsRef.current += 1;
         rec.start();
       } catch {
-        // ignore already-started race
+        // ignore already-started race or transient browser restriction
       }
-    }, delayMs);
+    }, backoff);
   }, []);
 
   const processLocalOrOllamaPrompt = useCallback(
@@ -614,6 +629,9 @@ export function LiveVoiceDrawer({
     stopSession();
     setErrorMsg(null);
     readyRef.current = true;
+    recRestartAttemptsRef.current = 0;
+    recFatalErrorRef.current = false;
+    recLangFallbackUsedRef.current = false;
     setStatus('live');
     startWaveformLoop();
 
@@ -634,12 +652,13 @@ export function LiveVoiceDrawer({
     try {
       rec.onresult = (ev) => {
         if (mutedRef.current) return;
+        recRestartAttemptsRef.current = 0;
         // Strict anti-echo guard: drop anything heard during SpeechSynthesis playback or cooldown window
-        const synthBusy =
-          typeof window !== 'undefined' &&
-          'speechSynthesis' in window &&
-          (window.speechSynthesis.speaking || window.speechSynthesis.pending);
-        if (isLocalSpeakingRef.current || synthBusy || Date.now() < speakCooldownUntilRef.current) {
+        if (
+          isLocalSpeakingRef.current ||
+          isSpeechSynthesisBusy() ||
+          Date.now() < speakCooldownUntilRef.current
+        ) {
           return;
         }
         const last = ev.results[ev.results.length - 1];
@@ -651,8 +670,41 @@ export function LiveVoiceDrawer({
         void processLocalOrOllamaPrompt(transcript);
       };
       rec.onerror = (ev) => {
-        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        const code = (ev?.error || '').toLowerCase();
+        const isTa = voiceLanguageRef.current === 'ta';
+
+        if (code === 'aborted' || code === 'no-speech') {
+          return;
+        }
+        if (code === 'language-not-supported' && !recLangFallbackUsedRef.current) {
+          recLangFallbackUsedRef.current = true;
+          rec.lang = 'en-US';
+          const fallbackNote = getSpeechErrorMessage(code, isTa);
+          if (fallbackNote) appendTranscript('system', fallbackNote);
+          scheduleLocalRecognitionRestart(300);
+          return;
+        }
+        if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+          recFatalErrorRef.current = true;
           setMicAvailable(false);
+          const msg = getSpeechErrorMessage(code, isTa);
+          if (msg) appendTranscript('system', msg);
+          return;
+        }
+        if (code === 'network') {
+          if (recRestartAttemptsRef.current >= 2) {
+            recFatalErrorRef.current = true;
+            setMicAvailable(false);
+            const msg = getSpeechErrorMessage(code, isTa);
+            if (msg) appendTranscript('system', msg);
+          }
+          return;
+        }
+        const msg = getSpeechErrorMessage(code, isTa);
+        if (msg && recRestartAttemptsRef.current >= 2) {
+          recFatalErrorRef.current = true;
+          setMicAvailable(false);
+          appendTranscript('system', msg);
         }
       };
       rec.onend = () => {
@@ -661,9 +713,10 @@ export function LiveVoiceDrawer({
           activeAiModeRef.current !== 'gemini' &&
           recognitionRef.current &&
           !isLocalSpeakingRef.current &&
-          !mutedRef.current
+          !mutedRef.current &&
+          !recFatalErrorRef.current
         ) {
-          scheduleLocalRecognitionRestart(250);
+          scheduleLocalRecognitionRestart(350);
         }
       };
       rec.start();
@@ -676,6 +729,7 @@ export function LiveVoiceDrawer({
           : 'Offline Local Voice active (Zero API key) — speak or type in Tamil & English.'
       );
     } catch {
+      recFatalErrorRef.current = true;
       setMicAvailable(false);
       appendTranscript(
         'system',

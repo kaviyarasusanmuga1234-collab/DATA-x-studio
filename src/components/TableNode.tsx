@@ -2,6 +2,8 @@ import React, { memo, useState } from 'react';
 import { Handle, Node, NodeProps, NodeResizer, Position } from '@xyflow/react';
 import { Columns3, Download, GripVertical, Image as ImageIcon, Link2, Plus, Rows3, Table2, Trash2 } from 'lucide-react';
 import { CellValue, ColumnSchema, TableSchema } from '../types/schema';
+import { resolveTableImageSrc } from '../engine/imageResolver';
+import { SafeImage } from './SafeImage';
 
 export interface TableNodeData extends Record<string, unknown> {
   table: TableSchema;
@@ -378,12 +380,8 @@ function TableNodeComponent({ data, selected }: NodeProps<TableFlowNode>) {
                     const strVal = rawVal === null || rawVal === undefined ? '' : String(rawVal);
                     const isImageCol =
                       Boolean(col.isImage) || /^(image|photo|img|pic|thumbnail)/i.test(col.name.trim());
-                    const assetSrc = isImageCol ? table.imageAssets?.[strVal] : undefined;
-                    const isDirectImageUrl =
-                      /^data:image\//i.test(strVal) ||
-                      (/^https?:\/\//i.test(strVal) && /\.(png|jpe?g|webp|gif|svg)/i.test(strVal));
                     const previewSrc = isImageCol
-                      ? assetSrc || (isDirectImageUrl ? strVal : undefined)
+                      ? resolveTableImageSrc(strVal, table.imageAssets)
                       : undefined;
 
                     return (
@@ -398,10 +396,15 @@ function TableNodeComponent({ data, selected }: NodeProps<TableFlowNode>) {
                       >
                         {previewSrc ? (
                           <div className="flex items-center gap-2 px-2 py-1 min-w-[140px]">
-                            <img
+                            <SafeImage
                               src={previewSrc}
                               alt={strVal || col.name}
                               className="w-8 h-8 rounded object-cover border border-slate-300 dark:border-slate-700 shrink-0"
+                              fallback={
+                                <span className="w-8 h-8 rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-400 inline-flex items-center justify-center shrink-0">
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                </span>
+                              }
                             />
                             <input
                               id={`cell-${table.id}-${row.id}-${col.id}`}

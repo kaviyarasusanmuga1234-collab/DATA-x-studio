@@ -564,7 +564,10 @@ export function analyzeProjectFolder(
     const imageAssets: Record<string, string> = {};
 
     const rows: TableRow[] = imageFiles.slice(0, 25).map((img, rIdx) => {
-      const relPath = (img.path || img.name).replace(/\\/g, '/');
+      const relPath = (img.path || img.name)
+        .replace(/\\/g, '/')
+        .replace(/^\.\//, '')
+        .replace(/^\/+/, '');
       if (img.imageDataUrl) {
         imageAssets[relPath] = img.imageDataUrl;
       }

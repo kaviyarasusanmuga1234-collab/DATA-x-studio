@@ -41,6 +41,7 @@ import {
   type PreviewPageDef,
 } from '../engine/livePreviewBuilder';
 import { detectUiComponents } from '../engine/previewBundler';
+import { checkBackendAvailable } from '../lib/backendStatus';
 import type { AnalyzedSourceFile } from '../engine/projectAuditor';
 import { TABLE_COLOR_PRESETS } from '../engine/schemaPresets';
 import type { VoicePreviewAnchorInfo } from '../engine/voiceActions';
@@ -407,58 +408,74 @@ export function LivePreviewSplitView({
     setIsBundling(true);
 
     const bundleFiles = analyzedFiles
-      .filter((f) => /\.(tsx?|jsx?|mjs|cjs|css|scss|json|svg|png|jpe?g|webp|gif)$/i.test(f.path))
+      .filter((f) => /\.(tsx?|jsx?|mjs|cjs|css|scss|json|svg|png|jpe?g|webp|gif|avif|ico|bmp)$/i.test(f.path))
       .map((f) => ({
         path: f.path,
         content: f.content,
         imageDataUrl: f.imageDataUrl,
       }));
 
-    Promise.all(
-      Array.from(entryMap.entries()).map(async ([entry, samplePage]) => {
-        try {
-          const resp = await fetch('/api/preview/bundle', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              entryPath: entry,
-              initialRoute: samplePage.route,
-              files: bundleFiles,
-              code: samplePage.code,
-              filePath: entry,
-            }),
-          });
-          const data = await resp.json();
-          if (data.ok && typeof data.js === 'string') {
-            return [
-              entry,
-              {
-                js: data.js,
-                css: typeof data.css === 'string' ? data.css : '',
-                error: null,
-              } satisfies CompiledBundleEntry,
-            ] as const;
-          }
-          return [
-            entry,
-            {
-              js: null,
-              css: '',
-              error: data.error || 'Could not compile React preview.',
-            } satisfies CompiledBundleEntry,
-          ] as const;
-        } catch {
-          return [
-            entry,
-            {
-              js: null,
-              css: '',
-              error: 'React bundler unavailable — showing fallback preview.',
-            } satisfies CompiledBundleEntry,
-          ] as const;
+    checkBackendAvailable()
+      .then(async (backendOk) => {
+        if (!backendOk) {
+          return Array.from(entryMap.keys()).map(
+            (entry) =>
+              [
+                entry,
+                {
+                  js: null,
+                  css: '',
+                  error: 'Static preview mode — showing standalone HTML fallback preview.',
+                } satisfies CompiledBundleEntry,
+              ] as const
+          );
         }
+        return Promise.all(
+          Array.from(entryMap.entries()).map(async ([entry, samplePage]) => {
+            try {
+              const resp = await fetch('/api/preview/bundle', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  entryPath: entry,
+                  initialRoute: samplePage.route,
+                  files: bundleFiles,
+                  code: samplePage.code,
+                  filePath: entry,
+                }),
+              });
+              const data = await resp.json();
+              if (data.ok && typeof data.js === 'string') {
+                return [
+                  entry,
+                  {
+                    js: data.js,
+                    css: typeof data.css === 'string' ? data.css : '',
+                    error: null,
+                  } satisfies CompiledBundleEntry,
+                ] as const;
+              }
+              return [
+                entry,
+                {
+                  js: null,
+                  css: '',
+                  error: data.error || 'Could not compile React preview.',
+                } satisfies CompiledBundleEntry,
+              ] as const;
+            } catch {
+              return [
+                entry,
+                {
+                  js: null,
+                  css: '',
+                  error: 'React bundler unavailable — showing fallback preview.',
+                } satisfies CompiledBundleEntry,
+              ] as const;
+            }
+          })
+        );
       })
-    )
       .then((entries) => {
         if (cancelled) return;
         setBundleCache((prev) => {

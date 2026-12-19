@@ -173,14 +173,33 @@ export function AiModelSettingsModal({
     });
 
     // Populate local OS speech synthesis voices (100% offline, zero API key)
+    let cleanupVoices: (() => void) | undefined;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      const loadVoices = () => setLocalVoices(window.speechSynthesis.getVoices());
+      const loadVoices = () => {
+        try {
+          setLocalVoices(window.speechSynthesis.getVoices() || []);
+        } catch {
+          setLocalVoices([]);
+        }
+      };
       loadVoices();
-      window.speechSynthesis.onvoiceschanged = loadVoices;
+      try {
+        window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+        cleanupVoices = () => {
+          try {
+            window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+          } catch {
+            // ignore cleanup errors
+          }
+        };
+      } catch {
+        // ignore environments without EventTarget on speechSynthesis
+      }
     }
 
     // Initial silent Ollama probe when opening AI tab
     void runOllamaDetect(true);
+    return cleanupVoices;
   }, [initialTab, isOpen, runOllamaDetect, settings]);
 
   // Automatic polling after user clicks Download Ollama so it auto-connects once started

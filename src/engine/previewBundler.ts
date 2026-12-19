@@ -1,4 +1,5 @@
 import type { AnalyzedSourceFile } from './projectAuditor';
+import { buildImageAssetLookupMap, lookupAssetInMap, safeDecodeUriComponent } from './imageResolver';
 
 export interface PreviewComponentInfo {
   name: string;
@@ -305,8 +306,9 @@ export function detectUiComponents(
 }
 
 /**
- * Resolves local CSS `<link>`, JS `<script src>`, CSS `url(...)`, and local `<img>` assets inside
- * multi-file imported HTML folders so plain HTML/CSS/JS folders run standalone inside srcDoc.
+ * Resolves local CSS `<link>`, JS `<script src>`, CSS `url(...)`, inline `style="background-image:url(...)"`,
+ * `srcset`, and local `<img>`/`<source>` assets inside multi-file imported HTML folders so plain
+ * HTML/CSS/JS folders run standalone inside srcDoc without broken image icons.
  */
 export function inlineHtmlFolderAssets(
   rawHtml: string,
@@ -316,37 +318,24 @@ export function inlineHtmlFolderAssets(
   if (files.length === 0) return rawHtml;
 
   const textMap = new Map<string, string>();
-  const imageMap = new Map<string, string>();
+  const imageEntries: Array<[string, string]> = [];
   for (const f of files) {
     const norm = normalizeVirtualPath(f.path);
     if (f.imageDataUrl) {
-      imageMap.set(norm, f.imageDataUrl);
-      imageMap.set(norm.toLowerCase(), f.imageDataUrl);
-      imageMap.set(norm.split('/').pop() || norm, f.imageDataUrl);
+      imageEntries.push([norm, f.imageDataUrl]);
     }
     if (f.content) {
       textMap.set(norm, f.content);
       textMap.set(norm.toLowerCase(), f.content);
-      textMap.set(norm.split('/').pop() || norm, f.content);
+      const base = norm.split('/').pop() || norm;
+      if (!textMap.has(base)) textMap.set(base, f.content);
+      if (!textMap.has(base.toLowerCase())) textMap.set(base.toLowerCase(), f.content);
     }
   }
+  const imageMap = buildImageAssetLookupMap(imageEntries);
 
   const resolveImageAsset = (src: string, baseFilePath?: string): string | null => {
-    if (!src || /^(https?:|data:|blob:|#)/i.test(src.trim())) return null;
-    const cleanSrc = src.split('?')[0].split('#')[0].trim();
-    const normPage = baseFilePath ? normalizeVirtualPath(baseFilePath) : '';
-    const dir = normPage.includes('/') ? normPage.slice(0, normPage.lastIndexOf('/')) : '';
-    const rel = normalizeVirtualPath(dir ? `${dir}/${cleanSrc}` : cleanSrc);
-    const normDirect = normalizeVirtualPath(cleanSrc);
-    const base = rel.split('/').pop() || rel;
-    return (
-      imageMap.get(rel) ??
-      imageMap.get(rel.toLowerCase()) ??
-      imageMap.get(normDirect) ??
-      imageMap.get(normDirect.toLowerCase()) ??
-      imageMap.get(base) ??
-      null
-    );
+    return lookupAssetInMap(src, imageMap, baseFilePath);
   };
 
   const inlineCssUrls = (cssText: string, cssFilePath?: string): string => {
@@ -357,15 +346,35 @@ export function inlineHtmlFolderAssets(
   };
 
   const resolveTextAsset = (href: string): { path?: string; content: string } | null => {
+    const decodedHref = safeDecodeUriComponent(href.split('?')[0].split('#')[0].trim());
     const normPage = pagePath ? normalizeVirtualPath(pagePath) : '';
     const byRel = normPage
-      ? resolveVirtualImport(normPage, href.startsWith('.') ? href : `./${href}`, textMap)
+      ? resolveVirtualImport(normPage, decodedHref.startsWith('.') ? decodedHref : `./${decodedHref}`, textMap)
       : null;
     if (byRel && textMap.has(byRel)) return { path: byRel, content: textMap.get(byRel)! };
-    const clean = normalizeVirtualPath(href.split('?')[0].split('#')[0]);
+    const clean = normalizeVirtualPath(decodedHref);
     const base = clean.split('/').pop() || clean;
-    const hit = textMap.get(clean) ?? textMap.get(clean.toLowerCase()) ?? textMap.get(base);
+    const hit =
+      textMap.get(clean) ??
+      textMap.get(clean.toLowerCase()) ??
+      textMap.get(base) ??
+      textMap.get(base.toLowerCase());
     return hit !== undefined ? { path: clean, content: hit } : null;
+  };
+
+  const inlineSrcSet = (srcSetVal: string): string => {
+    return srcSetVal
+      .split(',')
+      .map((entry) => {
+        const trimmed = entry.trim();
+        if (!trimmed) return trimmed;
+        const spaceIdx = trimmed.search(/\s/);
+        const urlPart = spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
+        const descriptor = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx);
+        const resolved = resolveImageAsset(urlPart, pagePath);
+        return resolved ? `${resolved}${descriptor}` : trimmed;
+      })
+      .join(', ');
   };
 
   let out = rawHtml.replace(/<link\b([^>]*)>/gi, (full, attrs: string) => {
@@ -388,14 +397,17 @@ export function inlineHtmlFolderAssets(
     return `<script${isModule ? ' type="module"' : ''} data-inline-src="${src}">\n${resolved.content.replace(/<\/script>/gi, '<\\/script>')}\n</script>`;
   });
 
-  out = out.replace(/(<img\b[^>]*\bsrc\s*=\s*["'])([^"']+)(["'][^>]*>)/gi, (full, prefix: string, src: string, suffix: string) => {
+  out = out.replace(/(<(?:img|source)\b[^>]*\bsrc\s*=\s*["'])([^"']+)(["'][^>]*>)/gi, (full, prefix: string, src: string, suffix: string) => {
     const dataUrl = resolveImageAsset(src, pagePath);
     return dataUrl ? `${prefix}${dataUrl}${suffix}` : full;
   });
 
-  out = out.replace(/(<source\b[^>]*\bsrc\s*=\s*["'])([^"']+)(["'][^>]*>)/gi, (full, prefix: string, src: string, suffix: string) => {
-    const dataUrl = resolveImageAsset(src, pagePath);
-    return dataUrl ? `${prefix}${dataUrl}${suffix}` : full;
+  out = out.replace(/(<(?:img|source)\b[^>]*\bsrcset\s*=\s*["'])([^"']+)(["'][^>]*>)/gi, (_full, prefix: string, srcSetVal: string, suffix: string) => {
+    return `${prefix}${inlineSrcSet(srcSetVal)}${suffix}`;
+  });
+
+  out = out.replace(/(\bstyle\s*=\s*["'])([^"']*url\([^)]+\)[^"']*)(["'])/gi, (_full, prefix: string, styleBody: string, suffix: string) => {
+    return `${prefix}${inlineCssUrls(styleBody, pagePath)}${suffix}`;
   });
 
   out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_full, open: string, cssBody: string, close: string) => {

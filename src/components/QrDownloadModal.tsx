@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, Download, ExternalLink, QrCode, Smartphone, X } from 'lucide-react';
+import { SafeImage } from './SafeImage';
 import type { DatabaseProject } from '../types/schema';
 
 interface QrDownloadModalProps {
@@ -114,11 +115,16 @@ export function QrDownloadModal({ isOpen, project, onClose }: QrDownloadModalPro
         {/* QR Code Preview */}
         <div className="flex flex-col items-center justify-center p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090C18] space-y-3">
           {qrDataUrl ? (
-            <img
-              data-testid="qr-download-image"
+            <SafeImage
+              testId="qr-download-image"
               src={qrDataUrl}
               alt={`QR Code to download ${project.name}`}
               className="w-52 h-52 rounded-2xl bg-white p-2 shadow-lg border border-slate-200"
+              fallback={
+                <div className="w-52 h-52 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400">
+                  <QrCode className="w-12 h-12" />
+                </div>
+              }
             />
           ) : (
             <div className="w-52 h-52 rounded-2xl bg-slate-200 dark:bg-slate-800 animate-pulse" />

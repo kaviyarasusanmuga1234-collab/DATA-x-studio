@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User, Shield, Briefcase, FileText, Check, X } from 'lucide-react';
+import { sanitizeAvatarUrl } from '../engine/imageResolver';
+import { SafeImage } from './SafeImage';
 
 export interface UserProfileData {
   name: string;
@@ -81,11 +83,12 @@ export function UserProfileModal({
         <form onSubmit={handleFormSubmit} className="space-y-4 text-xs">
           <div className="flex items-center gap-4">
             <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white flex items-center justify-center text-lg font-bold shadow-lg overflow-hidden shrink-0">
-              {avatarUrl ? (
-                <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-              ) : (
-                <span>{name.slice(0, 2).toUpperCase()}</span>
-              )}
+              <SafeImage
+                src={sanitizeAvatarUrl(avatarUrl)}
+                alt="Avatar"
+                className="w-full h-full object-cover"
+                fallback={<span>{name.slice(0, 2).toUpperCase()}</span>}
+              />
             </div>
             <div className="flex-1 space-y-1">
               <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">

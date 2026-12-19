@@ -92,9 +92,11 @@ import {
 import { PropertiesSidebar } from './components/PropertiesSidebar';
 import { QrDownloadModal } from './components/QrDownloadModal';
 import { QuickTextChatPopup } from './components/QuickTextChatPopup';
+import { SafeImage } from './components/SafeImage';
 import { TimeMachineDiffModal } from './components/TimeMachineDiffModal';
 import { UserProfileModal, type UserProfileData } from './components/UserProfileModal';
 import { CanvasZoomCommand, WorkspaceCanvas } from './components/WorkspaceCanvas';
+import { normalizeAssetPath, sanitizeAvatarUrl } from './engine/imageResolver';
 import { checkBackendAvailable } from './lib/backendStatus';
 import { buildConnectedProjectZipBlob, triggerZipBlobDownload } from './engine/projectZipExporter';
 import { hardenDatabaseProject, runUnifiedFixAndHarden } from './engine/securityPentester';
@@ -2107,8 +2109,9 @@ export default function App() {
           const nextCols = t.columns.map((c) =>
             c.id === columnId ? { ...c, isImage: true } : c
           );
+          const cleanLoc = normalizeAssetPath(locationPath) || locationPath.trim();
           const nextAssets = dataUrl
-            ? { ...(t.imageAssets ?? {}), [locationPath]: dataUrl }
+            ? { ...(t.imageAssets ?? {}), [locationPath]: dataUrl, [cleanLoc]: dataUrl }
             : t.imageAssets;
 
           let nextRows = t.rows;
@@ -2280,13 +2283,14 @@ export default function App() {
           r.readAsDataURL(f);
         });
 
-      const imgExtRe = /\.(png|jpe?g|webp|gif|svg|bmp)$/i;
+      const imgExtRe = /\.(png|jpe?g|webp|gif|svg|bmp|avif|ico)$/i;
       const textExtRe = /\.(html?|css|scss|csv|sql|json|tsx?|jsx?|mjs|cjs|py|vue|svelte|php|txt)$/i;
 
       const inputs: FolderFileInput[] = await Promise.all(
         relevant.slice(0, 400).map(async (f) => {
-          const relPath =
+          const rawRelPath =
             (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+          const relPath = rawRelPath.replace(/\\/g, '/').replace(/^\.\//, '');
           if (imgExtRe.test(f.name)) {
             const dataUrl = f.size <= 1_500_000 ? await readAsDataUrl(f) : undefined;
             const svgText = /\.svg$/i.test(f.name) && f.size <= 250_000 ? await readAsText(f) : undefined;
@@ -3691,15 +3695,12 @@ export default function App() {
             onClick={() => setProfileDropdownOpen((v) => !v)}
             className="relative w-9 h-9 rounded-full border border-slate-300 dark:border-[#2E355C] bg-white dark:bg-[#14182D] text-slate-700 dark:text-slate-200 hover:border-violet-400 flex items-center justify-center overflow-hidden transition-all shrink-0"
           >
-            {userProfile.avatarUrl ? (
-              <img
-                src={userProfile.avatarUrl}
-                alt={userProfile.name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <UserIcon className="w-4 h-4" />
-            )}
+            <SafeImage
+              src={sanitizeAvatarUrl(userProfile.avatarUrl)}
+              alt={userProfile.name}
+              className="w-full h-full object-cover"
+              fallback={<UserIcon className="w-4 h-4" />}
+            />
           </button>
 
           {profileDropdownOpen && (
@@ -3709,15 +3710,12 @@ export default function App() {
             >
               <div className="flex items-start gap-3">
                 <div className="w-11 h-11 rounded-full border border-violet-500/40 bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white flex items-center justify-center overflow-hidden shrink-0">
-                  {userProfile.avatarUrl ? (
-                    <img
-                      src={userProfile.avatarUrl}
-                      alt={userProfile.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <UserIcon className="w-5 h-5" />
-                  )}
+                  <SafeImage
+                    src={sanitizeAvatarUrl(userProfile.avatarUrl)}
+                    alt={userProfile.name}
+                    className="w-full h-full object-cover"
+                    fallback={<UserIcon className="w-5 h-5" />}
+                  />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-slate-900 dark:text-white truncate">

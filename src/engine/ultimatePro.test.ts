@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getSpeechErrorMessage,
   hashLocalPassword,
   isLikelySpeechEcho,
   isLoopbackUrl,
+  isSpeechSynthesisBusy,
   normalizeOllamaUrl,
   runLocalOfflineCommand,
   runSpeechDiagnostics,
+  splitSpeechChunks,
 } from './localOfflineAgent';
+import {
+  isSafeImageUrl,
+  normalizeAssetPath,
+  resolveTableImageSrc,
+  sanitizeAvatarUrl,
+} from './imageResolver';
 import {
   isStaticHostingHostname,
   resetBackendCheckCacheForTests,
@@ -1070,6 +1079,69 @@ test('Speech echo suppression, Tamil greeting intent, Web Speech diagnostics, an
   assert.equal(isStaticHostingHostname('localhost'), false);
   assert.equal(isStaticHostingHostname('127.0.0.1'), false);
   resetBackendCheckCacheForTests();
+});
+
+test('Image resolver handles slashes, URL encoding, casing, nested folders, srcset, inline styles, and unsafe protocols', () => {
+  // 1. Safe URL checks block script/HTML URIs
+  assert.equal(isSafeImageUrl('data:image/png;base64,AAA'), true);
+  assert.equal(isSafeImageUrl('https://cdn.example.com/photo?w=400'), true);
+  assert.equal(isSafeImageUrl('/assets/aistudio/logo.png'), true);
+  assert.equal(isSafeImageUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeImageUrl('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(sanitizeAvatarUrl('javascript:alert(1)'), undefined);
+  assert.equal(sanitizeAvatarUrl('https://example.com/avatar.png'), 'https://example.com/avatar.png');
+
+  // 2. Fuzzy asset lookup across Windows backslashes, leading ./ or /, URL encoding, casing, and nested roots
+  const assets: Record<string, string> = {
+    'shop/public/assets/bags/Leather Bag.PNG': 'data:image/png;base64,BAG1',
+    'shop/assets/hero.webp': 'data:image/webp;base64,HERO',
+  };
+  assert.equal(normalizeAssetPath('.\\assets\\bags\\Leather%20Bag.PNG?v=2'), 'assets/bags/Leather Bag.PNG');
+  assert.equal(resolveTableImageSrc('assets\\bags\\leather%20bag.png', assets), 'data:image/png;base64,BAG1');
+  assert.equal(resolveTableImageSrc('/assets/hero.webp', assets), 'data:image/webp;base64,HERO');
+  assert.equal(resolveTableImageSrc('leather bag.png', assets), 'data:image/png;base64,BAG1');
+  // Root-relative static path without imageAssets entry resolves cleanly
+  assert.equal(resolveTableImageSrc('/assets/aistudio/sample.png', {}), '/assets/aistudio/sample.png');
+  // Query-stringed HTTPS URL without file extension renders cleanly
+  assert.equal(
+    resolveTableImageSrc('https://cdn.example.com/img?id=99', {}),
+    'https://cdn.example.com/img?id=99'
+  );
+  // Unsafe URI rejected
+  assert.equal(resolveTableImageSrc('javascript:alert(1)', assets), undefined);
+
+  // 3. inlineHtmlFolderAssets resolves srcset, inline background-image style, URL-encoded spaces, and nested public/ folder
+  const html = `
+    <div style="background-image: url('/images/hero%20banner.png')">
+      <img src="./images/Logo.PNG" srcset="/images/Logo.PNG 1x, images/hero%20banner.png 2x" />
+    </div>
+  `;
+  const files: AnalyzedSourceFile[] = [
+    { path: 'site/index.html', content: html, size: html.length },
+    { path: 'site/public/images/logo.png', content: '', size: 10, imageDataUrl: 'data:image/png;base64,LOGO' },
+    { path: 'site/public/images/hero banner.png', content: '', size: 10, imageDataUrl: 'data:image/png;base64,HERO2' },
+  ];
+  const inlined = inlineHtmlFolderAssets(html, 'site/index.html', files);
+  assert.ok(inlined.includes('data:image/png;base64,LOGO'));
+  assert.ok(inlined.includes('data:image/png;base64,HERO2'));
+});
+
+test('SpeechSynthesis chunking, safe busy checks, and Web Speech error recovery helpers', () => {
+  // 1. Long reply splits into Chromium-safe chunks <= 120 chars
+  const longText = 'First sentence is ready. '.repeat(12);
+  const chunks = splitSpeechChunks(longText, 120);
+  assert.ok(chunks.length >= 3);
+  assert.ok(chunks.every((c) => c.length <= 120));
+
+  // 2. Busy check returns false cleanly in Node/non-browser environment
+  assert.equal(isSpeechSynthesisBusy(), false);
+
+  // 3. Benign errors stay silent; fatal errors return calm fallback guidance in EN & TA
+  assert.equal(getSpeechErrorMessage('aborted', false), null);
+  assert.equal(getSpeechErrorMessage('no-speech', true), null);
+  assert.ok(getSpeechErrorMessage('not-allowed', false)?.includes('permission denied'));
+  assert.ok(getSpeechErrorMessage('network', false)?.includes('Chat + Local Speaker'));
+  assert.ok(getSpeechErrorMessage('language-not-supported', true)?.includes('en-US'));
 });
 
 

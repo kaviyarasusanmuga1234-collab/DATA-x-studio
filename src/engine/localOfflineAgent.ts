@@ -495,6 +495,8 @@ export function runSpeechDiagnostics(preferredLang: VoiceLanguageCode = 'auto'):
   };
 }
 
+let activeSpeechSessionId = 0;
+
 function clearSpeechSafetyTimer(): void {
   if (activeSpeechSafetyTimer !== null) {
     clearTimeout(activeSpeechSafetyTimer);
@@ -502,7 +504,120 @@ function clearSpeechSafetyTimer(): void {
   }
 }
 
-/** Browser-native zero-API-key TTS helper with GC protection and lifecycle callbacks */
+/** Safe check whether browser SpeechSynthesis is actively speaking or queued */
+export function isSpeechSynthesisBusy(): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    return Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+  } catch {
+    return false;
+  }
+}
+
+/** Splits long responses into sentence-friendly chunks so Chromium TTS never silently stalls */
+export function splitSpeechChunks(rawText: string, maxLen = 200): string[] {
+  const clean = rawText.replace(/```[\s\S]*?```/g, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const sentences = clean.match(/[^.!?।]+[.!?।]*\s*/g) ?? [clean];
+  const chunks: string[] = [];
+  let current = '';
+  for (const rawPart of sentences) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    if (part.length > maxLen) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      for (let i = 0; i < part.length; i += maxLen) {
+        chunks.push(part.slice(i, i + maxLen).trim());
+      }
+      continue;
+    }
+    if (!current) {
+      current = part;
+    } else if (current.length + 1 + part.length <= maxLen) {
+      current = `${current} ${part}`;
+    } else {
+      chunks.push(current);
+      current = part;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.filter(Boolean);
+}
+
+/** Waits briefly for Chromium/Edge/Safari async voice enumeration without throwing */
+export function ensureSpeechVoicesLoaded(timeoutMs = 450): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return Promise.resolve([]);
+  }
+  try {
+    const immediate = window.speechSynthesis.getVoices() || [];
+    if (immediate.length > 0) return Promise.resolve(immediate);
+  } catch {
+    return Promise.resolve([]);
+  }
+
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', finish);
+      } catch {
+        // ignore
+      }
+      try {
+        resolve(window.speechSynthesis.getVoices() || []);
+      } catch {
+        resolve([]);
+      }
+    };
+    const timer = setTimeout(finish, Math.max(50, timeoutMs));
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', finish);
+    } catch {
+      finish();
+    }
+  });
+}
+
+/** Maps Web Speech API error codes to calm, actionable user messages */
+export function getSpeechErrorMessage(errorCode?: string, isTamil = false): string | null {
+  switch ((errorCode || '').toLowerCase()) {
+    case '':
+    case 'aborted':
+    case 'no-speech':
+      return null;
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return isTamil
+        ? 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது — கீழே டைப் செய்து சாட் செய்யலாம்.'
+        : 'Microphone permission denied — you can continue in Chat + Local Speaker mode below.';
+    case 'audio-capture':
+      return isTamil
+        ? 'மைக்ரோஃபோன் கிடைக்கவில்லை — கீழே டைப் செய்து பயன்படுத்தலாம்.'
+        : 'No microphone detected — switched smoothly to Chat + Local Speaker mode.';
+    case 'network':
+      return isTamil
+        ? 'உலாவி வாய்ஸ் சேவை கிடைக்கவில்லை — சாட் & லோக்கல் ஸ்பீக்கர் செயல்படும்.'
+        : 'Browser speech recognition service unreachable — switched to Chat + Local Speaker mode.';
+    case 'language-not-supported':
+      return isTamil
+        ? 'தமிழ் வாய்ஸ் உள்ளீடு இந்த உலாவியில் இல்லை — ஆங்கிலம் (en-US) பயன்படுத்தப்படுகிறது.'
+        : 'Selected speech language unsupported — fell back automatically to en-US.';
+    default:
+      return isTamil
+        ? 'வாய்ஸ் உள்ளீட்டில் தற்காலிக சிக்கல் — கீழே டைப் செய்து தொடரலாம்.'
+        : 'Voice input temporarily unavailable — type commands below anytime.';
+  }
+}
+
+/** Browser-native zero-API-key TTS helper with async voice wait, chunk queue, GC protection, and safe error recovery */
 export function speakLocally(
   text: string,
   options?: {
@@ -514,72 +629,128 @@ export function speakLocally(
     onError?: (reason?: string) => void;
   }
 ): void {
-  const cleanText = text.replace(/```[\s\S]*?```/g, '').trim();
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !cleanText) {
+  const chunks = splitSpeechChunks(text);
+  if (
+    typeof window === 'undefined' ||
+    !('speechSynthesis' in window) ||
+    typeof window.SpeechSynthesisUtterance !== 'function' ||
+    chunks.length === 0
+  ) {
     options?.onEnd?.();
     return;
   }
+
+  const sessionId = ++activeSpeechSessionId;
+  clearSpeechSafetyTimer();
+  activeLocalUtterance = null;
   try {
-    clearSpeechSafetyTimer();
-    activeLocalUtterance = null;
     window.speechSynthesis.cancel();
     if (window.speechSynthesis.paused) {
       window.speechSynthesis.resume();
     }
+  } catch {
+    // ignore browser restriction on cancel/resume before gesture
+  }
 
-    const utter = new SpeechSynthesisUtterance(cleanText);
-    activeLocalUtterance = utter;
-    const voices = window.speechSynthesis.getVoices();
-    const wantsTamil = /[\u0B80-\u0BFF]/.test(cleanText) || options?.lang === 'ta';
-    utter.lang = wantsTamil ? 'ta-IN' : 'en-US';
-    utter.rate = Math.max(0.7, Math.min(1.5, options?.rate ?? 1));
-
+  const pickVoice = (voices: SpeechSynthesisVoice[], wantsTamil: boolean) => {
     if (options?.voiceURI) {
       const exact = voices.find((v) => v.voiceURI === options.voiceURI);
-      if (exact) utter.voice = exact;
-    } else if (wantsTamil) {
-      const taVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ta'));
-      if (taVoice) utter.voice = taVoice;
-    } else {
-      const enVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-      if (enVoice) utter.voice = enVoice;
+      if (exact) return exact;
     }
+    if (wantsTamil) {
+      return voices.find((v) => v.lang.toLowerCase().startsWith('ta')) ?? null;
+    }
+    return voices.find((v) => v.lang.toLowerCase().startsWith('en')) ?? null;
+  };
 
-    let finished = false;
-    const finalize = (isError: boolean, reason?: string) => {
-      if (finished) return;
-      finished = true;
-      clearSpeechSafetyTimer();
-      if (activeLocalUtterance === utter) {
-        activeLocalUtterance = null;
-      }
-      if (isError) {
-        options?.onError?.(reason);
-      }
-      options?.onEnd?.();
-    };
-
-    utter.onstart = () => {
-      options?.onStart?.();
-    };
-    utter.onend = () => finalize(false);
-    utter.onerror = (ev) => finalize(true, ev.error);
-
-    // Fallback safety timer in case a browser drops the utterance `onend` event
-    const maxDurationMs = Math.max(2500, Math.min(20000, cleanText.length * 140));
-    activeSpeechSafetyTimer = setTimeout(() => finalize(false), maxDurationMs);
-
-    options?.onStart?.();
-    window.speechSynthesis.speak(utter);
-  } catch (err) {
-    activeLocalUtterance = null;
+  let startedNotified = false;
+  const finishAll = (errReason?: string) => {
+    if (sessionId !== activeSpeechSessionId) return;
     clearSpeechSafetyTimer();
-    options?.onError?.(err instanceof Error ? err.message : 'speech_error');
+    activeLocalUtterance = null;
+    if (errReason) {
+      options?.onError?.(errReason);
+    }
     options?.onEnd?.();
+  };
+
+  const runWithVoices = (voices: SpeechSynthesisVoice[]) => {
+    if (sessionId !== activeSpeechSessionId) return;
+    let idx = 0;
+
+    const speakNext = () => {
+      if (sessionId !== activeSpeechSessionId) return;
+      if (idx >= chunks.length) {
+        finishAll();
+        return;
+      }
+      const chunk = chunks[idx];
+      idx += 1;
+      try {
+        const utter = new SpeechSynthesisUtterance(chunk);
+        activeLocalUtterance = utter;
+        const wantsTamil = /[\u0B80-\u0BFF]/.test(chunk) || options?.lang === 'ta';
+        utter.lang = wantsTamil ? 'ta-IN' : 'en-US';
+        utter.rate = Math.max(0.7, Math.min(1.5, options?.rate ?? 1));
+        const chosen = pickVoice(voices, wantsTamil);
+        if (chosen) utter.voice = chosen;
+
+        let chunkDone = false;
+        const completeChunk = (errCode?: string) => {
+          if (chunkDone || sessionId !== activeSpeechSessionId) return;
+          chunkDone = true;
+          clearSpeechSafetyTimer();
+          if (activeLocalUtterance === utter) activeLocalUtterance = null;
+
+          // Benign cancel/interrupt happens normally during rapid replies or mute
+          if (errCode && errCode !== 'canceled' && errCode !== 'interrupted') {
+            finishAll(errCode);
+            return;
+          }
+          speakNext();
+        };
+
+        utter.onstart = () => {
+          if (!startedNotified && sessionId === activeSpeechSessionId) {
+            startedNotified = true;
+            options?.onStart?.();
+          }
+        };
+        utter.onend = () => completeChunk();
+        utter.onerror = (ev) => completeChunk(ev.error);
+
+        const maxDurationMs = Math.max(2500, Math.min(18000, chunk.length * 145));
+        clearSpeechSafetyTimer();
+        activeSpeechSafetyTimer = setTimeout(() => completeChunk(), maxDurationMs);
+
+        if (!startedNotified) {
+          startedNotified = true;
+          options?.onStart?.();
+        }
+        window.speechSynthesis.speak(utter);
+      } catch (err) {
+        finishAll(err instanceof Error ? err.message : 'speech_error');
+      }
+    };
+
+    speakNext();
+  };
+
+  try {
+    const syncVoices = window.speechSynthesis.getVoices() || [];
+    if (syncVoices.length > 0) {
+      runWithVoices(syncVoices);
+    } else {
+      // Wait briefly for async browser voices on cold static page load, then speak immediately
+      void ensureSpeechVoicesLoaded(450).then(runWithVoices);
+    }
+  } catch {
+    runWithVoices([]);
   }
 }
 
 export function stopLocalSpeech(): void {
+  activeSpeechSessionId += 1;
   clearSpeechSafetyTimer();
   activeLocalUtterance = null;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;

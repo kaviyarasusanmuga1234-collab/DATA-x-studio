@@ -19,7 +19,9 @@ import {
   X,
 } from 'lucide-react';
 import { analyzeHtmlFile } from '../engine/fileAnalyzer';
+import { resolveTableImageSrc } from '../engine/imageResolver';
 import { validateNewRelationship } from '../engine/schemaValidator';
+import { SafeImage } from './SafeImage';
 import {
   AiConnectionsPlan,
   ColumnSchema,
@@ -1025,21 +1027,31 @@ export function AddImageModal({
           </p>
         </div>
 
-        {(previewDataUrl || (locationPath && /^data:image\//.test(locationPath))) && (
-          <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center gap-3">
-            <img
-              src={previewDataUrl || locationPath}
-              alt="Selected preview"
-              className="w-14 h-14 object-cover rounded-md border border-slate-300 dark:border-slate-700 shrink-0"
-            />
-            <div className="text-xs min-w-0">
-              <div className="font-semibold text-emerald-600 dark:text-emerald-400">
-                Image Ready
+        {(() => {
+          const resolvedPreview =
+            previewDataUrl || resolveTableImageSrc(locationPath, table.imageAssets);
+          if (!resolvedPreview) return null;
+          return (
+            <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center gap-3">
+              <SafeImage
+                src={resolvedPreview}
+                alt="Selected preview"
+                className="w-14 h-14 object-cover rounded-md border border-slate-300 dark:border-slate-700 shrink-0"
+                fallback={
+                  <span className="w-14 h-14 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-400 inline-flex items-center justify-center shrink-0">
+                    <Image className="w-5 h-5" />
+                  </span>
+                }
+              />
+              <div className="text-xs min-w-0">
+                <div className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  Image Ready
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 truncate">{locationPath}</div>
               </div>
-              <div className="text-[11px] font-mono text-slate-500 truncate">{locationPath}</div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="flex justify-end gap-2 pt-2">
           <button
