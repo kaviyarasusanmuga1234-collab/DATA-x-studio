@@ -35,6 +35,7 @@ export default function handler(req: ApiRequestLike, res: ApiResponseLike): void
     ok: true,
     geminiConfigured,
     geminiModel: 'gemini-3.5-flash-lite',
+    ttsModel: 'gemini-3.8-flash-lite-tts',
     fallbackModels: ['gemini-helium', 'gemini-4-hydrogen'],
     offlineVoiceSupported: true,
     defaultOllamaUrl: 'http://127.0.0.1:11434',

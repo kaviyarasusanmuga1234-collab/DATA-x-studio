@@ -50,6 +50,16 @@ const liveAi = new GoogleGenAI({
   },
 });
 
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
 function toGenAiSchema(spec: VoiceToolParamSchema): Schema {
   const typeMap: Record<VoiceToolParamSchema['type'], Type> = {
     OBJECT: Type.OBJECT,
@@ -2063,10 +2073,16 @@ ${extra}
     return out;
   };
 
+  const DELETE_TOOL_REINFORCEMENT =
+    'DELETE TOOL RULE: Whenever the user asks in English, Tamil, or Tanglish (e.g. delete, remove, drop, clear, டெலீட், அழி, நீக்கு, நீக்கிடு, ரிமூவ், காலி பண்ணு, எடுத்துடு) to delete a table, all tables, a column, a row, a wire, or an imported file, IMMEDIATELY invoke the matching tool (delete_table, clear_all_tables, delete_column, delete_row, disconnect_ui_wire, delete_imported_file). Never pretend an item was deleted without calling the tool.';
+
   app.post('/api/ai/live-command', async (req, res) => {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
-    const systemInstruction =
-      typeof req.body?.systemInstruction === 'string' ? req.body.systemInstruction : undefined;
+    const rawSystemInstruction =
+      typeof req.body?.systemInstruction === 'string' ? req.body.systemInstruction.trim() : '';
+    const systemInstruction = rawSystemInstruction
+      ? `${rawSystemInstruction}\n\n${DELETE_TOOL_REINFORCEMENT}`
+      : DELETE_TOOL_REINFORCEMENT;
     if (!prompt) {
       res.status(400).json({ ok: false, error: 'Prompt is required.' });
       return;
@@ -2080,19 +2096,12 @@ ${extra}
       return;
     }
 
-    const skipHeavyTools =
-      prompt.length <= 90 &&
-      !/(table|column|col|row|add|create|delete|remove|drop|rename|edit|connect|link|wire|fk|foreign|primary|pk|unique|index|sql|mysql|postgres|sqlite|preview|form|button|input|email|password|login|order|cart|user|product|fix|error|bug|security|hack|pentest|zip|export|download|pdf|png|json|csv|doc|theme|dark|light|open|panel|arrange|zoom|fit|dialect|clear|reset|switch|language|summary|inspect|db|database|டேபிள்|காலம்|கனெக்ட்|லிங்க்|உருவாக்கு|சேர்|நீக்கு|மாத்து|மாற்று|மொழி|தமிழ்|பிழை|பாதுகாப்பு|பிரிவியூ|எக்ஸ்போர்ட்|ஜிப்|டவுன்லோட்)/i.test(
-        prompt
-      );
-    const voiceTools = skipHeavyTools
-      ? undefined
-      : VOICE_TOOL_SPECS.map((tool) => ({
-          type: 'function' as const,
-          name: tool.name,
-          description: tool.description,
-          parameters: toInteractionsJsonSchema(tool.parameters),
-        }));
+    const voiceTools = VOICE_TOOL_SPECS.map((tool) => ({
+      type: 'function' as const,
+      name: tool.name,
+      description: tool.description,
+      parameters: toInteractionsJsonSchema(tool.parameters),
+    }));
 
     const models = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'] as const;
     let lastError = 'Gemini live command failed.';
@@ -2107,8 +2116,8 @@ ${extra}
             model,
             input: prompt,
             store: false,
-            ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-            ...(voiceTools ? { tools: voiceTools } : {}),
+            system_instruction: systemInstruction,
+            tools: voiceTools,
           }),
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error(`${model} timed out after 9000ms`)), 9000)
@@ -2155,6 +2164,95 @@ ${extra}
     });
   });
 
+  // Real Gemini TTS endpoint for Live Voice HTTP mode (audio/wav base64)
+  app.post('/api/ai/tts', async (req, res) => {
+    const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!rawText) {
+      res.status(400).json({ ok: false, error: 'Text is required for TTS.' });
+      return;
+    }
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        ok: false,
+        code: 'MISSING_API_KEY',
+        error: 'GEMINI_API_KEY is not configured on the server.',
+      });
+      return;
+    }
+    const allowedVoices = new Set(['Zephyr', 'Puck', 'Kore', 'Charon', 'Fenrir']);
+    const reqVoice = typeof req.body?.voice === 'string' ? req.body.voice.trim() : 'Zephyr';
+    const voice = allowedVoices.has(reqVoice) ? reqVoice : 'Zephyr';
+    const text = rawText.slice(0, 600);
+    const rawLang = typeof req.body?.lang === 'string' ? req.body.lang.trim().toLowerCase() : 'auto';
+    const language = /[\u0B80-\u0BFF]/.test(text)
+      ? 'ta-IN'
+      : rawLang === 'ta' || rawLang === 'ta-in'
+        ? 'ta-IN'
+        : rawLang === 'hi' || rawLang === 'hi-in'
+          ? 'hi-IN'
+          : rawLang === 'es'
+            ? 'es-ES'
+            : rawLang === 'fr'
+              ? 'fr-FR'
+              : rawLang === 'de'
+                ? 'de-DE'
+                : rawLang === 'ja'
+                  ? 'ja-JP'
+                  : rawLang === 'ar'
+                    ? 'ar-XA'
+                    : 'en-US';
+    const ttsModel = 'gemini-3.8-flash-lite-tts';
+    try {
+      const interaction = await Promise.race([
+        audioAi.interactions.create({
+          model: ttsModel,
+          input: [
+            {
+              type: 'text',
+              text,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style: 'Natural, warm, crisp live assistant voice',
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [{ language, voice }],
+          },
+          store: false,
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`${ttsModel} timed out after 12000ms`)), 12000)
+        ),
+      ]);
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        res.status(502).json({ ok: false, code: 'EMPTY_AUDIO', error: 'Gemini TTS returned no audio data.' });
+        return;
+      }
+      res.json({
+        ok: true,
+        audioBase64: audio.data,
+        mimeType: audio.mime_type || 'audio/wav',
+        voice,
+        language,
+        modelUsed: ttsModel,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gemini TTS failed.';
+      const isAuth = /\b(401|403|API_KEY_INVALID|API key not valid|PERMISSION_DENIED)\b/i.test(message);
+      console.error('[api/ai/tts]', { model: ttsModel, error: message });
+      res.status(isAuth ? 401 : 503).json({
+        ok: false,
+        code: isAuth ? 'INVALID_API_KEY' : 'TTS_UNAVAILABLE',
+        error: message,
+      });
+    }
+  });
+
   // Safe AI engine status check (never exposes raw API keys)
   app.get('/api/ai/status', (_req, res) => {
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0);
@@ -2162,6 +2260,7 @@ ${extra}
       ok: true,
       geminiConfigured,
       geminiModel: 'gemini-3.5-flash-lite',
+      ttsModel: 'gemini-3.8-flash-lite-tts',
       fallbackModels: ['gemini-helium', 'gemini-4-hydrogen'],
       offlineVoiceSupported: true,
       defaultOllamaUrl: 'http://127.0.0.1:11434',

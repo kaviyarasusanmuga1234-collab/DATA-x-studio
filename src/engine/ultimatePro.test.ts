@@ -27,6 +27,7 @@ import {
 import healthHandler from '../../api/health';
 import aiStatusHandler from '../../api/ai/status';
 import liveCommandHandler from '../../api/ai/live-command';
+import ttsHandler from '../../api/ai/tts';
 import { convertProjectToFormat } from './codeConverter';
 import { buildVisualDataFlow } from './dataFlowBuilder';
 import {
@@ -1267,6 +1268,7 @@ test('Vercel serverless API handlers (/api/health, /api/ai/status, /api/ai/live-
     assert.equal(sRes.json?.ok, true);
     assert.equal(sRes.json?.geminiConfigured, false);
     assert.equal(sRes.json?.geminiModel, 'gemini-3.5-flash-lite');
+    assert.equal(sRes.json?.ttsModel, 'gemini-3.8-flash-lite-tts');
 
     const lcGet = await invoke(liveCommandHandler, { method: 'GET' });
     assert.equal(lcGet.status, 405);
@@ -1280,10 +1282,108 @@ test('Vercel serverless API handlers (/api/health, /api/ai/status, /api/ai/live-
     assert.equal(lcNoKey.status, 503);
     assert.equal(lcNoKey.json?.ok, false);
     assert.ok(String(lcNoKey.json?.error || '').includes('GEMINI_API_KEY'));
+
+    const ttsGet = await invoke(ttsHandler, { method: 'GET' });
+    assert.equal(ttsGet.status, 405);
+    assert.equal(ttsGet.json?.ok, false);
+
+    const ttsEmpty = await invoke(ttsHandler, { method: 'POST', body: { text: '   ' } });
+    assert.equal(ttsEmpty.status, 400);
+    assert.equal(ttsEmpty.json?.ok, false);
+
+    const ttsNoKey = await invoke(ttsHandler, { method: 'POST', body: { text: 'Vanakkam' } });
+    assert.equal(ttsNoKey.status, 503);
+    assert.equal(ttsNoKey.json?.code, 'MISSING_API_KEY');
   } finally {
     if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
     else delete process.env.GEMINI_API_KEY;
   }
+});
+
+test('Voice delete tools clean up previewWires and match fuzzy Tamil/singular-plural table names', () => {
+  const base = createEcommerceStarterProject();
+  const firstTbl =
+    base.tables.find((t) => /^(users|customers)$/i.test(t.name)) ?? base.tables[0];
+  const ordersTbl =
+    base.tables.find((t) => /^orders$/i.test(t.name)) ?? base.tables[1];
+  assert.ok(firstTbl && ordersTbl && firstTbl.id !== ordersTbl.id);
+  const emailCol =
+    firstTbl.columns.find((c) => /email/i.test(c.name)) ?? firstTbl.columns[1] ?? firstTbl.columns[0];
+  const pkCol = firstTbl.columns[0];
+  const nowIso = new Date().toISOString();
+
+  const withWires = {
+    ...base,
+    previewWires: [
+      {
+        id: 'w_user_email',
+        pageRoute: '/login',
+        anchorId: 'a_email',
+        anchorLabel: 'Email',
+        anchorTag: 'input' as const,
+        anchorKind: 'input' as const,
+        tableId: firstTbl.id,
+        columnId: emailCol.id,
+        color: '#8b5cf6',
+        createdAt: nowIso,
+      },
+      {
+        id: 'w_user_id',
+        pageRoute: '/login',
+        anchorId: 'a_id',
+        anchorLabel: 'User ID',
+        anchorTag: 'input' as const,
+        anchorKind: 'input' as const,
+        tableId: firstTbl.id,
+        columnId: pkCol.id,
+        color: '#22c55e',
+        createdAt: nowIso,
+      },
+      {
+        id: 'w_order_total',
+        pageRoute: '/checkout',
+        anchorId: 'a_total',
+        anchorLabel: 'Total',
+        anchorTag: 'input' as const,
+        anchorKind: 'input' as const,
+        tableId: ordersTbl.id,
+        color: '#06b6d4',
+        createdAt: nowIso,
+      },
+    ],
+  };
+
+  // 1. delete_column removes only matching column wire (and matches singular + "table" suffix)
+  const singularFirst = firstTbl.name.replace(/s$/i, '');
+  const colDel = executeVoiceToolAction(withWires, 'delete_column', {
+    tableName: `${singularFirst} table`,
+    columnName: emailCol.name,
+  });
+  assert.equal(colDel.ok, true);
+  assert.equal(colDel.project?.previewWires?.length, 2);
+  assert.ok(!colDel.project?.previewWires?.some((w) => w.id === 'w_user_email'));
+
+  // 2. delete_table matches singular spoken name ("order") and Tamil suffix ("<name> டேபிளை")
+  const ordDel = executeVoiceToolAction(colDel.project!, 'delete_table', {
+    tableName: ordersTbl.name.replace(/s$/i, ''),
+  });
+  assert.equal(ordDel.ok, true);
+  assert.ok(!ordDel.project?.tables.some((t) => t.id === ordersTbl.id));
+  assert.ok(!ordDel.project?.previewWires?.some((w) => w.tableId === ordersTbl.id));
+
+  const firstDel = executeVoiceToolAction(ordDel.project!, 'delete_table', {
+    tableName: `${firstTbl.name} டேபிளை`,
+  });
+  assert.equal(firstDel.ok, true);
+  assert.ok(!firstDel.project?.tables.some((t) => t.id === firstTbl.id));
+  assert.equal(firstDel.project?.previewWires?.length, 0);
+
+  // 3. clear_all_tables clears all tables, relationships, indexes, and previewWires
+  const cleared = executeVoiceToolAction(withWires, 'clear_all_tables', {});
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.project?.tables.length, 0);
+  assert.equal(cleared.project?.relationships.length, 0);
+  assert.equal(cleared.project?.previewWires?.length, 0);
 });
 
 

@@ -54,6 +54,7 @@ export function QuickTextChatPopup({
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -79,7 +80,8 @@ export function QuickTextChatPopup({
 
   const handleSend = async (rawPrompt: string) => {
     const prompt = rawPrompt.trim();
-    if (!prompt || busy) return;
+    if (!prompt || busy || inFlightRef.current) return;
+    inFlightRef.current = true;
     setInput('');
     setMessages((prev) => [
       ...prev.slice(-24),
@@ -91,6 +93,7 @@ export function QuickTextChatPopup({
       let replyText = '';
       let engineUsed: 'local_offline' | 'ollama' | 'gemini' = 'local_offline';
       const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
       if (activeMode === 'ollama') {
         try {
@@ -105,44 +108,52 @@ export function QuickTextChatPopup({
           calls.push(...res.functionCalls);
           engineUsed = 'ollama';
         } catch {
-          // Graceful fallback to on-device engine if Ollama stopped
           const fallback = runLocalOfflineCommand(prompt, project, voiceLanguage);
           replyText = `(Ollama offline — ran locally) ${fallback.text}`;
           calls.push(...fallback.functionCalls);
           engineUsed = 'local_offline';
         }
       } else if (activeMode === 'gemini') {
-        try {
-          const statusInfo = await checkGeminiHttpAvailable();
-          if (!statusInfo.reachable || !statusInfo.geminiConfigured) {
-            throw new Error('Gemini API unavailable on this host');
-          }
-          const resp = await safeJsonFetch<{
-            ok?: boolean;
-            text?: string;
-            functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
-            error?: string;
-          }>('/api/ai/live-command', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              prompt,
-              systemInstruction: buildVoiceSystemInstruction(project, voiceLanguage, previewContext),
-            }),
-          });
-          if (!resp.ok || !resp.data || resp.data.error) {
-            throw new Error(resp.error || resp.data?.error || 'Gemini unavailable');
-          }
-          replyText = resp.data.text || '';
-          for (const fc of resp.data.functionCalls ?? []) {
-            calls.push({ name: fc.name, args: fc.args ?? {} });
-          }
-          engineUsed = 'gemini';
-        } catch {
+        if (!isOnline) {
           const fallback = runLocalOfflineCommand(prompt, project, voiceLanguage);
-          replyText = `(Offline fallback) ${fallback.text}`;
+          replyText = `(Offline — local reply) ${fallback.text}`;
           calls.push(...fallback.functionCalls);
           engineUsed = 'local_offline';
+        } else {
+          const statusInfo = await checkGeminiHttpAvailable(false);
+          if (!statusInfo.reachable || !statusInfo.geminiConfigured) {
+            replyText = statusInfo.reachable
+              ? 'GEMINI_API_KEY is not configured on the server. Add it in Vercel Environment Variables and redeploy.'
+              : 'Gemini Live API is currently unreachable. Please check your connection and try again.';
+            engineUsed = 'gemini';
+          } else {
+            const resp = await safeJsonFetch<{
+              ok?: boolean;
+              text?: string;
+              functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+              error?: string;
+            }>('/api/ai/live-command', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                prompt,
+                systemInstruction: buildVoiceSystemInstruction(project, voiceLanguage, previewContext),
+              }),
+            });
+            if (!resp.ok || !resp.data || resp.data.error) {
+              replyText =
+                resp.error ||
+                resp.data?.error ||
+                'Gemini Live had a temporary issue. Please try again.';
+              engineUsed = 'gemini';
+            } else {
+              replyText = resp.data.text || '';
+              for (const fc of resp.data.functionCalls ?? []) {
+                calls.push({ name: fc.name, args: fc.args ?? {} });
+              }
+              engineUsed = 'gemini';
+            }
+          }
         }
       } else {
         const localRes = runLocalOfflineCommand(prompt, project, voiceLanguage);
@@ -163,13 +174,43 @@ export function QuickTextChatPopup({
         { id: `a_${Date.now()}`, role: 'assistant', text: finalText, engine: engineUsed },
       ]);
       if (speakOut) {
-        speakLocally(finalText, {
-          voiceURI: aiSettings.localVoiceURI || undefined,
-          rate: aiSettings.localVoiceRate ?? 1,
-          lang: voiceLanguage,
-        });
+        if (engineUsed === 'gemini' && isOnline) {
+          void safeJsonFetch<{ ok?: boolean; audioBase64?: string; mimeType?: string }>('/api/ai/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: finalText.slice(0, 600),
+              voice: 'Zephyr',
+              lang: voiceLanguage,
+            }),
+          }).then((ttsRes) => {
+            if (ttsRes.ok && ttsRes.data?.audioBase64) {
+              const audio = new Audio(`data:${ttsRes.data.mimeType || 'audio/wav'};base64,${ttsRes.data.audioBase64}`);
+              void audio.play().catch(() => {
+                speakLocally(finalText, {
+                  voiceURI: aiSettings.localVoiceURI || undefined,
+                  rate: aiSettings.localVoiceRate ?? 1,
+                  lang: voiceLanguage,
+                });
+              });
+            } else {
+              speakLocally(finalText, {
+                voiceURI: aiSettings.localVoiceURI || undefined,
+                rate: aiSettings.localVoiceRate ?? 1,
+                lang: voiceLanguage,
+              });
+            }
+          });
+        } else {
+          speakLocally(finalText, {
+            voiceURI: aiSettings.localVoiceURI || undefined,
+            rate: aiSettings.localVoiceRate ?? 1,
+            lang: voiceLanguage,
+          });
+        }
       }
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };

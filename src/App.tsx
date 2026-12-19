@@ -572,17 +572,18 @@ export default function App() {
   const [serverGeminiReady, setServerGeminiReady] = useState(false);
 
   // Auto-detect server-configured Gemini once per session:
-  // If user has NOT explicitly chosen Offline/Ollama in Settings, automatically connect to
-  // Gemini Live so clicking the deployed link + Mic button speaks live with Gemini right away.
+  // Whenever online and server reports GEMINI_API_KEY is ready, default to Gemini Live
+  // unless the user explicitly selected Offline/Ollama via jarvis_ai_mode_explicit_v2.
   useEffect(() => {
     let cancelled = false;
     void checkGeminiHttpAvailable(false).then((info) => {
       if (cancelled) return;
       setServerGeminiReady(info.reachable && info.geminiConfigured);
-      if (info.reachable && info.geminiConfigured) {
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isOnline && info.reachable && info.geminiConfigured) {
         let hasExplicitMode = false;
         try {
-          hasExplicitMode = localStorage.getItem('jarvis_ai_mode_explicit_v1') === '1';
+          hasExplicitMode = localStorage.getItem('jarvis_ai_mode_explicit_v2') === '1';
         } catch {
           hasExplicitMode = false;
         }
@@ -6175,6 +6176,7 @@ export default function App() {
         onVoiceLanguageChange={setVoiceLanguage}
         onSwitchAiMode={(nextMode) => {
           try {
+            localStorage.setItem('jarvis_ai_mode_explicit_v2', '1');
             localStorage.setItem('jarvis_ai_mode_explicit_v1', '1');
           } catch {
             // ignore
@@ -6286,6 +6288,7 @@ export default function App() {
         onClose={() => setAiSettingsModalOpen(false)}
         onSave={(next) => {
           try {
+            localStorage.setItem('jarvis_ai_mode_explicit_v2', '1');
             localStorage.setItem('jarvis_ai_mode_explicit_v1', '1');
           } catch {
             // ignore

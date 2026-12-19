@@ -492,21 +492,67 @@ function normalizeDataType(raw: unknown): ColumnDataType {
   return 'VARCHAR(255)';
 }
 
+function normalizeEntityToken(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/\b(the|table|tables|column|columns|col|entity|record|records)\b/gi, ' ')
+    .replace(/(டேபிளை|டேபிள்|காலமை|காலம்)/g, ' ')
+    .replace(/[_\-\s]+/g, ' ')
+    .trim();
+}
+
+function singularizeToken(token: string): string {
+  if (token.endsWith('ies') && token.length > 4) return `${token.slice(0, -3)}y`;
+  if (token.endsWith('sses') && token.length > 5) return token.slice(0, -2);
+  if (token.endsWith('es') && token.length > 4 && /(ch|sh|x|z|s)es$/.test(token)) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('s') && token.length > 3 && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
 function findTableByName(tables: TableSchema[], rawName: unknown): TableSchema | undefined {
   if (typeof rawName !== 'string' || !rawName.trim()) return undefined;
-  const q = rawName.trim().toLowerCase();
+  const qRaw = rawName.trim().toLowerCase();
+  const qNorm = normalizeEntityToken(qRaw);
+  const qCompact = qNorm.replace(/\s+/g, '');
+  const qSing = singularizeToken(qCompact);
+
   return (
-    tables.find((t) => t.name.toLowerCase() === q) ??
-    tables.find((t) => t.name.toLowerCase().includes(q) || q.includes(t.name.toLowerCase()))
+    tables.find((t) => t.name.toLowerCase() === qRaw) ??
+    tables.find((t) => normalizeEntityToken(t.name).replace(/\s+/g, '') === qCompact) ??
+    (qSing
+      ? tables.find((t) => singularizeToken(normalizeEntityToken(t.name).replace(/\s+/g, '')) === qSing)
+      : undefined) ??
+    tables.find((t) => {
+      const tLow = t.name.toLowerCase();
+      const tCompact = normalizeEntityToken(tLow).replace(/\s+/g, '');
+      if (tLow.includes(qRaw) || qRaw.includes(tLow)) return true;
+      if (qCompact.length >= 3 && (tCompact.includes(qCompact) || qCompact.includes(tCompact))) return true;
+      if (qSing.length >= 3 && (singularizeToken(tCompact).includes(qSing) || qSing.includes(singularizeToken(tCompact)))) return true;
+      return false;
+    })
   );
 }
 
 function findColumnByName(columns: ColumnSchema[], rawName: unknown): ColumnSchema | undefined {
   if (typeof rawName !== 'string' || !rawName.trim()) return undefined;
-  const q = rawName.trim().toLowerCase();
+  const qRaw = rawName.trim().toLowerCase();
+  const qCompact = normalizeEntityToken(qRaw).replace(/\s+/g, '');
+  const qSing = singularizeToken(qCompact);
   return (
-    columns.find((c) => c.name.toLowerCase() === q) ??
-    columns.find((c) => c.name.toLowerCase().includes(q) || q.includes(c.name.toLowerCase()))
+    columns.find((c) => c.name.toLowerCase() === qRaw) ??
+    columns.find((c) => normalizeEntityToken(c.name).replace(/\s+/g, '') === qCompact) ??
+    (qSing
+      ? columns.find((c) => singularizeToken(normalizeEntityToken(c.name).replace(/\s+/g, '')) === qSing)
+      : undefined) ??
+    columns.find((c) => {
+      const cLow = c.name.toLowerCase();
+      return cLow.includes(qRaw) || qRaw.includes(cLow);
+    })
   );
 }
 
@@ -596,6 +642,7 @@ export function buildVoiceSystemInstruction(
     'If the user asks to change or switch the speaking language (e.g. "Speak in Tamil", "Switch to English"), IMMEDIATELY invoke switch_voice_language and confirm briefly in the new language.',
     'CRITICAL TURN RULES: Respond ONCE per user command with a single short confirmation sentence (under 18 words). NEVER repeat a tool call you already completed.',
     'FULL-ACCESS AUTONOMY: You have full permission to create/edit/delete tables, columns, and rows; switch to live_preview; wire any UI input/button directly to any table.column via connect_ui_to_column; disconnect wires via disconnect_ui_wire; fill & submit live form test data via test_live_preview_data; run full error-fixing & security pentest hardening via run_fix_errors_and_security; delete imported files via delete_imported_file; and download a connected full-stack .zip via export_project_zip.',
+    'DELETE COMMAND RULE: If the user asks in English, Tamil, or Tanglish (delete, remove, drop, clear, டெலீட், அழி, நீக்கு, நீக்கிடு, ரிமூவ், காலி பண்ணு, எடுத்துடு) to delete a table/process, all tables, a column, a row, a wire, or an imported file, IMMEDIATELY call delete_table, clear_all_tables, delete_column, delete_row, disconnect_ui_wire, or delete_imported_file.',
     `Active Project: "${project.name}" | Dialect: ${project.dialect.toUpperCase()} | Total Link: ${project.isTotalProjectLinked ? 'ACTIVE' : 'Inactive'}`,
     `Current Tables:\n${tableLines}`,
     `Current Relationships: ${relLines}`,
@@ -733,6 +780,7 @@ export function executeVoiceToolAction(
           (r) => r.sourceTableId !== target.id && r.targetTableId !== target.id
         ),
         indexes: (project.indexes ?? []).filter((idx) => idx.tableId !== target.id),
+        previewWires: (project.previewWires ?? []).filter((w) => w.tableId !== target.id),
         updatedAt: new Date().toISOString(),
       };
       return {
@@ -752,6 +800,7 @@ export function executeVoiceToolAction(
           tables: [],
           relationships: [],
           indexes: [],
+          previewWires: [],
           updatedAt: new Date().toISOString(),
         },
         uiEffects: [{ type: 'select_table', tableId: null, columnId: null }],
@@ -851,6 +900,9 @@ export function executeVoiceToolAction(
               (r.sourceTableId === target.id && r.sourceColumnId === col.id) ||
               (r.targetTableId === target.id && r.targetColumnId === col.id)
             )
+        ),
+        previewWires: (project.previewWires ?? []).filter(
+          (w) => !(w.tableId === target.id && w.columnId === col.id)
         ),
         updatedAt: new Date().toISOString(),
       };

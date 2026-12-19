@@ -416,15 +416,6 @@ async function readJsonBody(req: ApiRequestLike): Promise<Record<string, unknown
   });
 }
 
-function isPureConversationalTurn(prompt: string): boolean {
-  const clean = prompt.trim().toLowerCase();
-  if (clean.length > 90) return false;
-  // If user mentions any schema, DB, table, preview, UI, code, export, security, or language-switch intent, attach full tools
-  const actionHint =
-    /(table|column|col|row|add|create|delete|remove|drop|rename|edit|connect|link|wire|fk|foreign|primary|pk|unique|index|sql|mysql|postgres|sqlite|preview|form|button|input|email|password|login|order|cart|user|product|fix|error|bug|security|hack|pentest|zip|export|download|pdf|png|json|csv|doc|theme|dark|light|open|panel|arrange|zoom|fit|dialect|clear|reset|switch|language|summary|inspect|db|database|டேபிள்|காலம்|கனெக்ட்|லிங்க்|உருவாக்கு|சேர்|நீக்கு|மாத்து|மாற்று|மொழி|தமிழ்|பிழை|பாதுகாப்பு|பிரிவியூ|எக்ஸ்போர்ட்|ஜிப்|டவுன்லோட்)/i;
-  return !actionHint.test(clean);
-}
-
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
@@ -442,6 +433,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 const FAST_VOICE_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'] as const;
+
+const DELETE_TOOL_REINFORCEMENT =
+  'DELETE TOOL RULE: Whenever the user asks in English, Tamil, or Tanglish (e.g. delete, remove, drop, clear, டெலீட், அழி, நீக்கு, நீக்கிடு, ரிமூவ், காலி பண்ணு, எடுத்துடு) to delete a table, all tables, a column, a row, a wire, or an imported file, IMMEDIATELY invoke the matching tool (delete_table, clear_all_tables, delete_column, delete_row, disconnect_ui_wire, delete_imported_file). Never pretend an item was deleted without calling the tool.';
 
 export default async function handler(req: ApiRequestLike, res: ApiResponseLike): Promise<void> {
   const method = (req.method || 'GET').toUpperCase();
@@ -464,8 +458,11 @@ export default async function handler(req: ApiRequestLike, res: ApiResponseLike)
   }
 
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-  const systemInstruction =
-    typeof body.systemInstruction === 'string' ? body.systemInstruction : undefined;
+  const rawSystemInstruction =
+    typeof body.systemInstruction === 'string' ? body.systemInstruction.trim() : '';
+  const systemInstruction = rawSystemInstruction
+    ? `${rawSystemInstruction}\n\n${DELETE_TOOL_REINFORCEMENT}`
+    : DELETE_TOOL_REINFORCEMENT;
 
   if (!prompt) {
     sendJson(res, 400, { ok: false, error: 'Prompt is required.' });
@@ -482,7 +479,6 @@ export default async function handler(req: ApiRequestLike, res: ApiResponseLike)
     return;
   }
 
-  const skipHeavyTools = isPureConversationalTurn(prompt);
   const ai = new GoogleGenAI({
     apiKey,
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
@@ -500,8 +496,8 @@ export default async function handler(req: ApiRequestLike, res: ApiResponseLike)
           model,
           input: prompt,
           store: false,
-          ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-          ...(skipHeavyTools ? {} : { tools: VOICE_INTERACTION_TOOLS }),
+          system_instruction: systemInstruction,
+          tools: VOICE_INTERACTION_TOOLS,
         }),
         9000,
         model
