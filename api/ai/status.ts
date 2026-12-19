@@ -34,8 +34,8 @@ export default function handler(req: ApiRequestLike, res: ApiResponseLike): void
   sendJson(res, 200, {
     ok: true,
     geminiConfigured,
-    geminiModel: 'gemini-4-hydrogen',
-    fallbackModel: 'gemini-3.5-flash-lite',
+    geminiModel: 'gemini-3.5-flash-lite',
+    fallbackModels: ['gemini-helium', 'gemini-4-hydrogen'],
     offlineVoiceSupported: true,
     defaultOllamaUrl: 'http://127.0.0.1:11434',
     runtime: 'vercel-serverless',

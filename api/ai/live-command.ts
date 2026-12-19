@@ -416,6 +416,33 @@ async function readJsonBody(req: ApiRequestLike): Promise<Record<string, unknown
   });
 }
 
+function isPureConversationalTurn(prompt: string): boolean {
+  const clean = prompt.trim().toLowerCase();
+  if (clean.length > 90) return false;
+  // If user mentions any schema, DB, table, preview, UI, code, export, security, or language-switch intent, attach full tools
+  const actionHint =
+    /(table|column|col|row|add|create|delete|remove|drop|rename|edit|connect|link|wire|fk|foreign|primary|pk|unique|index|sql|mysql|postgres|sqlite|preview|form|button|input|email|password|login|order|cart|user|product|fix|error|bug|security|hack|pentest|zip|export|download|pdf|png|json|csv|doc|theme|dark|light|open|panel|arrange|zoom|fit|dialect|clear|reset|switch|language|summary|inspect|db|database|டேபிள்|காலம்|கனெக்ட்|லிங்க்|உருவாக்கு|சேர்|நீக்கு|மாத்து|மாற்று|மொழி|தமிழ்|பிழை|பாதுகாப்பு|பிரிவியூ|எக்ஸ்போர்ட்|ஜிப்|டவுன்லோட்)/i;
+  return !actionHint.test(clean);
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+const FAST_VOICE_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'] as const;
+
 export default async function handler(req: ApiRequestLike, res: ApiResponseLike): Promise<void> {
   const method = (req.method || 'GET').toUpperCase();
   if (method === 'OPTIONS') {
@@ -449,59 +476,78 @@ export default async function handler(req: ApiRequestLike, res: ApiResponseLike)
   if (!apiKey) {
     sendJson(res, 503, {
       ok: false,
+      code: 'MISSING_API_KEY',
       error: 'GEMINI_API_KEY is not configured in Vercel Environment Variables.',
     });
     return;
   }
 
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+  const skipHeavyTools = isPureConversationalTurn(prompt);
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
 
-    const runModel = async (model: string) =>
-      ai.interactions.create({
-        model,
-        input: prompt,
-        store: false,
-        ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-        tools: VOICE_INTERACTION_TOOLS,
-      });
+  let lastErrorMsg = 'Gemini live command failed.';
+  let lastStatus = 500;
+  let lastModel = FAST_VOICE_MODELS[0] as string;
 
-    let modelUsed = 'gemini-4-hydrogen';
-    let interaction;
+  for (const model of FAST_VOICE_MODELS) {
+    lastModel = model;
     try {
-      interaction = await runModel(modelUsed);
-    } catch (primaryErr) {
-      const msg = primaryErr instanceof Error ? primaryErr.message : '';
-      const isTransient = /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(msg);
-      if (!isTransient) throw primaryErr;
-      modelUsed = 'gemini-3.5-flash-lite';
-      interaction = await runModel(modelUsed);
-    }
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model,
+          input: prompt,
+          store: false,
+          ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
+          ...(skipHeavyTools ? {} : { tools: VOICE_INTERACTION_TOOLS }),
+        }),
+        9000,
+        model
+      );
 
-    const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-    for (const step of interaction.steps ?? []) {
-      if (step.type === 'function_call') {
-        functionCalls.push({
-          id: step.id,
-          name: step.name,
-          args: (step.arguments ?? {}) as Record<string, unknown>,
-        });
+      const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
+      for (const step of interaction.steps ?? []) {
+        if (step.type === 'function_call') {
+          functionCalls.push({
+            id: step.id,
+            name: step.name,
+            args: (step.arguments ?? {}) as Record<string, unknown>,
+          });
+        }
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        text: (interaction.output_text ?? '').trim(),
+        functionCalls,
+        engine: 'gemini',
+        modelUsed: model,
+      });
+      return;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gemini live command failed.';
+      lastErrorMsg = message;
+      const isAuthOrConfig = /\b(401|403|API_KEY_INVALID|API key not valid|PERMISSION_DENIED)\b/i.test(message);
+      const isTransient = /\b(503|429|404|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|high demand|overloaded|timed out|timeout|fetch failed)\b/i.test(
+        message
+      );
+      lastStatus = isAuthOrConfig ? 401 : isTransient ? 503 : 500;
+      console.error('[api/ai/live-command]', { model, status: lastStatus, error: message });
+      if (isAuthOrConfig) {
+        break;
+      }
+      if (!isTransient) {
+        break;
       }
     }
-
-    sendJson(res, 200, {
-      ok: true,
-      text: (interaction.output_text ?? '').trim(),
-      functionCalls,
-      engine: 'gemini',
-      modelUsed,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gemini live command failed.';
-    const isTransient = /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(message);
-    sendJson(res, isTransient ? 503 : 500, { ok: false, error: message });
   }
+
+  sendJson(res, lastStatus, {
+    ok: false,
+    code: lastStatus === 401 ? 'INVALID_API_KEY' : lastStatus === 503 ? 'GEMINI_UNAVAILABLE' : 'GEMINI_ERROR',
+    modelAttempted: lastModel,
+    error: lastErrorMsg,
+  });
 }

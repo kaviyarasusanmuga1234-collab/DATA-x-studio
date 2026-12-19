@@ -2074,61 +2074,85 @@ ${extra}
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
         ok: false,
+        code: 'MISSING_API_KEY',
         error: 'Gemini API key is not configured in Settings > Secrets.',
       });
       return;
     }
 
-    try {
-      const runModel = async (model: string) =>
-        ai.interactions.create({
-          model,
-          input: prompt,
-          store: false,
-          ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-          tools: VOICE_TOOL_SPECS.map((tool) => ({
-            type: 'function' as const,
-            name: tool.name,
-            description: tool.description,
-            parameters: toInteractionsJsonSchema(tool.parameters),
-          })),
-        });
+    const skipHeavyTools =
+      prompt.length <= 90 &&
+      !/(table|column|col|row|add|create|delete|remove|drop|rename|edit|connect|link|wire|fk|foreign|primary|pk|unique|index|sql|mysql|postgres|sqlite|preview|form|button|input|email|password|login|order|cart|user|product|fix|error|bug|security|hack|pentest|zip|export|download|pdf|png|json|csv|doc|theme|dark|light|open|panel|arrange|zoom|fit|dialect|clear|reset|switch|language|summary|inspect|db|database|டேபிள்|காலம்|கனெக்ட்|லிங்க்|உருவாக்கு|சேர்|நீக்கு|மாத்து|மாற்று|மொழி|தமிழ்|பிழை|பாதுகாப்பு|பிரிவியூ|எக்ஸ்போர்ட்|ஜிப்|டவுன்லோட்)/i.test(
+        prompt
+      );
+    const voiceTools = skipHeavyTools
+      ? undefined
+      : VOICE_TOOL_SPECS.map((tool) => ({
+          type: 'function' as const,
+          name: tool.name,
+          description: tool.description,
+          parameters: toInteractionsJsonSchema(tool.parameters),
+        }));
 
-      let modelUsed = 'gemini-4-hydrogen';
-      let interaction;
+    const models = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'] as const;
+    let lastError = 'Gemini live command failed.';
+    let lastStatus = 500;
+    let lastModel: string = models[0];
+
+    for (const model of models) {
+      lastModel = model;
       try {
-        interaction = await runModel(modelUsed);
-      } catch (primaryErr) {
-        const msg = primaryErr instanceof Error ? primaryErr.message : '';
-        const isTransient = /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(msg);
-        if (!isTransient) throw primaryErr;
-        modelUsed = 'gemini-3.5-flash-lite';
-        interaction = await runModel(modelUsed);
-      }
+        const interaction = await Promise.race([
+          ai.interactions.create({
+            model,
+            input: prompt,
+            store: false,
+            ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
+            ...(voiceTools ? { tools: voiceTools } : {}),
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`${model} timed out after 9000ms`)), 9000)
+          ),
+        ]);
 
-      const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-      for (const step of interaction.steps ?? []) {
-        if (step.type === 'function_call') {
-          functionCalls.push({
-            id: step.id,
-            name: step.name,
-            args: (step.arguments ?? {}) as Record<string, unknown>,
-          });
+        const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
+        for (const step of interaction.steps ?? []) {
+          if (step.type === 'function_call') {
+            functionCalls.push({
+              id: step.id,
+              name: step.name,
+              args: (step.arguments ?? {}) as Record<string, unknown>,
+            });
+          }
         }
-      }
 
-      res.json({
-        ok: true,
-        text: (interaction.output_text ?? '').trim(),
-        functionCalls,
-        engine: 'gemini',
-        modelUsed,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Gemini live command failed.';
-      const isTransient = /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(message);
-      res.status(isTransient ? 503 : 500).json({ ok: false, error: message });
+        res.json({
+          ok: true,
+          text: (interaction.output_text ?? '').trim(),
+          functionCalls,
+          engine: 'gemini',
+          modelUsed: model,
+        });
+        return;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Gemini live command failed.';
+        lastError = message;
+        const isAuth = /\b(401|403|API_KEY_INVALID|API key not valid|PERMISSION_DENIED)\b/i.test(message);
+        const isTransient = /\b(503|429|404|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|high demand|overloaded|timed out|timeout|fetch failed)\b/i.test(
+          message
+        );
+        lastStatus = isAuth ? 401 : isTransient ? 503 : 500;
+        console.error('[api/ai/live-command]', { model, status: lastStatus, error: message });
+        if (isAuth || !isTransient) break;
+      }
     }
+
+    res.status(lastStatus).json({
+      ok: false,
+      code: lastStatus === 401 ? 'INVALID_API_KEY' : lastStatus === 503 ? 'GEMINI_UNAVAILABLE' : 'GEMINI_ERROR',
+      modelAttempted: lastModel,
+      error: lastError,
+    });
   });
 
   // Safe AI engine status check (never exposes raw API keys)
@@ -2137,7 +2161,8 @@ ${extra}
     res.json({
       ok: true,
       geminiConfigured,
-      geminiModel: 'gemini-4-hydrogen',
+      geminiModel: 'gemini-3.5-flash-lite',
+      fallbackModels: ['gemini-helium', 'gemini-4-hydrogen'],
       offlineVoiceSupported: true,
       defaultOllamaUrl: 'http://127.0.0.1:11434',
       runtime: 'express',

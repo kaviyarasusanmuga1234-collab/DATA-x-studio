@@ -1266,7 +1266,7 @@ test('Vercel serverless API handlers (/api/health, /api/ai/status, /api/ai/live-
     assert.equal(sRes.status, 200);
     assert.equal(sRes.json?.ok, true);
     assert.equal(sRes.json?.geminiConfigured, false);
-    assert.equal(sRes.json?.geminiModel, 'gemini-4-hydrogen');
+    assert.equal(sRes.json?.geminiModel, 'gemini-3.5-flash-lite');
 
     const lcGet = await invoke(liveCommandHandler, { method: 'GET' });
     assert.equal(lcGet.status, 405);

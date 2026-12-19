@@ -619,6 +619,9 @@ export function LiveVoiceDrawer({
           text?: string;
           functionCalls?: Array<{ id?: string; name: string; args?: Record<string, unknown> }>;
           error?: string;
+          code?: string;
+          modelUsed?: string;
+          modelAttempted?: string;
         }>('/api/ai/live-command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -644,13 +647,21 @@ export function LiveVoiceDrawer({
           // Never throw JSON parse errors on 405/404/503/empty body; fall back cleanly to offline voice
           shouldFallbackOffline = true;
           const isTa = voiceLanguageRef.current === 'ta';
-          if (res.status === 503) {
+          const errCode = res.data?.code;
+          const detail = res.data?.error || res.error;
+          if (errCode === 'MISSING_API_KEY' || errCode === 'INVALID_API_KEY' || res.status === 401) {
             setGeminiMissingKey(true);
             fallbackPrefix = isTa
-              ? '(Gemini தற்காலிகமாக கிடைக்கவில்லை — ஆஃப்லைன் பதில்)'
-              : '(Gemini busy/unconfigured — offline reply)';
+              ? '(Gemini API Key சரிபார்க்கவும் — ஆஃப்லைன் பதில்)'
+              : '(Check GEMINI_API_KEY — offline reply)';
           } else {
-            fallbackPrefix = isTa ? '(ஆஃப்லைன் பதில்)' : '(Offline fallback)';
+            setGeminiMissingKey(false);
+            fallbackPrefix = isTa
+              ? '(Gemini தற்காலிகமாக பிஸியாக உள்ளது — ஆஃப்லைன் பதில்)'
+              : '(Gemini temporarily busy — offline reply)';
+          }
+          if (detail && res.status !== 405 && res.status !== 404) {
+            setErrorMsg(detail);
           }
           if (res.status === 405 || res.status === 404) {
             geminiHttpBridgeRef.current = false;
