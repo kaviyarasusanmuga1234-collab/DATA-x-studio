@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        if (typeof window === 'undefined' || window.__jarvisResizeObserverGuarded) return;
+        window.__jarvisResizeObserverGuarded = true;
+        var NativeRO = window.ResizeObserver;
+        if (typeof NativeRO === 'function') {
+          var SafeRO = function (callback) {
+            var rafId = 0;
+            var pendingByTarget = new Map();
+            var ro = new NativeRO(function (entries, observer) {
+              for (var i = 0; i < entries.length; i++) {
+                pendingByTarget.set(entries[i].target, entries[i]);
+              }
+              if (!rafId) {
+                rafId = window.requestAnimationFrame(function () {
+                  rafId = 0;
+                  if (pendingByTarget.size === 0) return;
+                  var batch = Array.from(pendingByTarget.values());
+                  pendingByTarget.clear();
+                  callback(batch, observer);
+                });
+              }
+            });
+            var origUnobserve = ro.unobserve.bind(ro);
+            ro.unobserve = function (target) {
+              pendingByTarget.delete(target);
+              return origUnobserve(target);
+            };
+            var origDisconnect = ro.disconnect.bind(ro);
+            ro.disconnect = function () {
+              pendingByTarget.clear();
+              if (rafId) {
+                window.cancelAnimationFrame(rafId);
+                rafId = 0;
+              }
+              return origDisconnect();
+            };
+            return ro;
+          };
+          SafeRO.prototype = NativeRO.prototype;
+          window.ResizeObserver = SafeRO;
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (
+              event &&
+              event.message &&
+              (event.message.indexOf('ResizeObserver loop completed with undelivered notifications') !== -1 ||
+                event.message.indexOf('ResizeObserver loop limit exceeded') !== -1)
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
+    <title>SchemaPulse Studio</title>
+    <meta
+      name="description"
+      content="Visual database schema architect, interactive live UI preview connector, offline local voice control, Ollama local brain integration, and universal multi-language code converter."
+    />
+    <meta property="og:title" content="SchemaPulse Studio" />
+    <meta
+      property="og:description"
+      content="Visual database schema architect, interactive live UI preview connector, offline local voice control, Ollama local brain integration, and universal multi-language code converter."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 dark:bg-[#070912] dark:text-slate-100 antialiased selection:bg-violet-500/30">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,288 @@
+{
+  "proj_tab_1796909988246_hgv": [
+    {
+      "id": "snap_1797192168391_zajo",
+      "projectId": "proj_tab_1796909988246_hgv",
+      "versionNumber": 2,
+      "label": "Checkpoint v1",
+      "createdAt": "2026-12-13T20:02:48.391Z",
+      "summary": "2 tables · 0 links · 6 rows",
+      "project": {
+        "id": "proj_tab_1796909988246_hgv",
+        "name": "Workspace 5",
+        "dialect": "postgresql",
+        "tables": [
+          {
+            "id": "tbl_v_1797101033845_e3y",
+            "name": "StudentMarkList",
+            "position": {
+              "x": 80,
+              "y": 110
+            },
+            "width": 958,
+            "bgColor": "#0f172a",
+            "borderColor": "#0284c7",
+            "accentColor": "#0ea5e9",
+            "textAlign": "left",
+            "showRowsOnCanvas": true,
+            "columns": [
+              {
+                "id": "col_v_1797101033845_0",
+                "name": "student_id",
+                "dataType": "INT",
+                "isPrimaryKey": true,
+                "isForeignKey": false,
+                "isUnique": true,
+                "isNotNull": true,
+                "isAutoIncrement": true,
+                "isIndexed": true
+              },
+              {
+                "id": "col_v_1797101033845_1",
+                "name": "student_name",
+                "dataType": "VARCHAR(100)",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": true,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              },
+              {
+                "id": "col_v_1797101033845_2",
+                "name": "maths_mark",
+                "dataType": "INT",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": true,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              },
+              {
+                "id": "col_v_1797101033845_3",
+                "name": "science_mark",
+                "dataType": "INT",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": true,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              },
+              {
+                "id": "col_v_1797101033845_4",
+                "name": "english_mark",
+                "dataType": "INT",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": true,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              },
+              {
+                "id": "col_v_1797101033845_5",
+                "name": "total_marks",
+                "dataType": "INT",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": true,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              },
+              {
+                "id": "col_v_1797101033845_6",
+                "name": "average",
+                "dataType": "DECIMAL(10,2)",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": false,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              }
+            ],
+            "rows": [
+              {
+                "id": "row_v_1797101053279_h2o",
+                "values": {
+                  "col_v_1797101033845_0": 1,
+                  "col_v_1797101033845_1": "Arun",
+                  "col_v_1797101033845_2": 85,
+                  "col_v_1797101033845_3": 90,
+                  "col_v_1797101033845_4": 88,
+                  "col_v_1797101033845_5": 263,
+                  "col_v_1797101033845_6": 87.67
+                }
+              },
+              {
+                "id": "row_v_1797101053280_o97",
+                "values": {
+                  "col_v_1797101033845_0": 2,
+                  "col_v_1797101033845_1": "Priya",
+                  "col_v_1797101033845_2": 92,
+                  "col_v_1797101033845_3": 88,
+                  "col_v_1797101033845_4": 95,
+                  "col_v_1797101033845_5": 275,
+                  "col_v_1797101033845_6": 91.67
+                }
+              },
+              {
+                "id": "row_v_1797101053360_0yd",
+                "values": {
+                  "col_v_1797101033845_0": 3,
+                  "col_v_1797101033845_1": "Vijay",
+                  "col_v_1797101033845_2": 78,
+                  "col_v_1797101033845_3": 82,
+                  "col_v_1797101033845_4": 80,
+                  "col_v_1797101033845_5": 240,
+                  "col_v_1797101033845_6": 80
+                }
+              },
+              {
+                "id": "row_v_1797101053418_3mc",
+                "values": {
+                  "col_v_1797101033845_0": 4,
+                  "col_v_1797101033845_1": "Anitha",
+                  "col_v_1797101033845_2": 95,
+                  "col_v_1797101033845_3": 96,
+                  "col_v_1797101033845_4": 94,
+                  "col_v_1797101033845_5": 285,
+                  "col_v_1797101033845_6": 95
+                }
+              },
+              {
+                "id": "row_v_1797101054986_oyp",
+                "values": {
+                  "col_v_1797101033845_0": 1,
+                  "col_v_1797101033845_1": "Arun",
+                  "col_v_1797101033845_2": 85,
+                  "col_v_1797101033845_3": 90,
+                  "col_v_1797101033845_4": 88,
+                  "col_v_1797101033845_5": 263,
+                  "col_v_1797101033845_6": 87.67
+                }
+              },
+              {
+                "id": "row_v_1797101058203_g35",
+                "values": {
+                  "col_v_1797101033845_0": 2,
+                  "col_v_1797101033845_1": "Priya",
+                  "col_v_1797101033845_2": 92,
+                  "col_v_1797101033845_3": 88,
+                  "col_v_1797101033845_4": 95,
+                  "col_v_1797101033845_5": 275,
+                  "col_v_1797101033845_6": 91.67
+                }
+              }
+            ],
+            "stepOrder": 1
+          },
+          {
+            "id": "tbl_v_1797189787666_08u",
+            "name": "users",
+            "position": {
+              "x": 1102,
+              "y": 110
+            },
+            "width": 298,
+            "bgColor": "#131126",
+            "borderColor": "#7c3aed",
+            "accentColor": "#8b5cf6",
+            "textAlign": "left",
+            "showRowsOnCanvas": true,
+            "columns": [
+              {
+                "id": "col_v_1797189787666_0",
+                "name": "id",
+                "dataType": "INT",
+                "isPrimaryKey": true,
+                "isForeignKey": false,
+                "isUnique": true,
+                "isNotNull": true,
+                "isAutoIncrement": true,
+                "isIndexed": true
+              },
+              {
+                "id": "col_v_1797189787666_1",
+                "name": "name",
+                "dataType": "VARCHAR(255)",
+                "isPrimaryKey": false,
+                "isForeignKey": false,
+                "isUnique": false,
+                "isNotNull": false,
+                "isAutoIncrement": false,
+                "isIndexed": false
+              }
+            ],
+            "rows": [],
+            "stepOrder": 2
+          }
+        ],
+        "relationships": [],
+        "indexes": [],
+        "updatedAt": "2026-12-13T19:29:22.463Z",
+        "mysqlObjects": {
+          "views": [
+            {
+              "id": "view_default_1",
+              "name": "v_users_summary",
+              "selectSql": "SELECT * FROM Users;",
+              "description": "Joined live view over Users"
+            }
+          ],
+          "triggers": [
+            {
+              "id": "trg_default_1",
+              "name": "trg_after_users_insert",
+              "tableName": "Users",
+              "timing": "AFTER",
+              "event": "INSERT",
+              "bodySql": "SET @last_inserted_table = 'Users';"
+            }
+          ],
+          "procedures": [
+            {
+              "id": "proc_default_1",
+              "name": "sp_get_users_records",
+              "params": "IN row_limit INT",
+              "bodySql": "SELECT * FROM Users LIMIT row_limit;"
+            }
+          ],
+          "users": [
+            {
+              "id": "mysql_usr_root",
+              "username": "root",
+              "host": "localhost",
+              "privileges": "ALL PRIVILEGES ON *.* WITH GRANT OPTION",
+              "active": true
+            },
+            {
+              "id": "mysql_usr_app",
+              "username": "jarvis_app",
+              "host": "%",
+              "privileges": "SELECT, INSERT, UPDATE, DELETE ON *.*",
+              "active": true
+            },
+            {
+              "id": "mysql_usr_ro",
+              "username": "analytics_ro",
+              "host": "%",
+              "privileges": "SELECT, SHOW VIEW ON *.*",
+              "active": true
+            },
+            {
+              "id": "usr_1797100130745",
+              "username": "kavi",
+              "host": "%",
+              "privileges": "SELECT, INSERT, UPDATE ON workspace_5.*",
+              "active": true
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

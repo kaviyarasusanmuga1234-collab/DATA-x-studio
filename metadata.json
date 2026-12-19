@@ -1,0 +1,6 @@
+{
+  "name": "SchemaPulse Studio",
+  "description": "Visual database schema architect, interactive live UI preview connector, offline local voice control, Ollama local brain integration, and universal multi-language code converter.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

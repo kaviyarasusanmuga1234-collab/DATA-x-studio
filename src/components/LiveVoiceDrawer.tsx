@@ -1,0 +1,1117 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Mic,
+  MicOff,
+  Radio,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  buildVoiceSystemInstruction,
+  detectSpokenLanguageSwitch,
+  VOICE_LANGUAGES,
+  type VoiceLanguageCode,
+  type VoicePreviewContext,
+} from '../engine/voiceActions';
+import {
+  getSpeechRecognitionCtor,
+  runLocalOfflineCommand,
+  sendPromptToOllama,
+  speakLocally,
+  stopLocalSpeech,
+} from '../engine/localOfflineAgent';
+import type { AiEngineSettings } from './AiModelSettingsModal';
+import type { DatabaseProject } from '../types/schema';
+
+export interface VoiceToolCallLog {
+  id: string;
+  toolName: string;
+  summary: string;
+  ok: boolean;
+  timestamp: string;
+}
+
+export interface VoiceTranscriptEntry {
+  id: string;
+  speaker: 'user' | 'gemini' | 'system';
+  text: string;
+}
+
+export type LiveVoiceStatus = 'idle' | 'connecting' | 'live' | 'error';
+
+interface LiveVoiceDrawerProps {
+  isVoiceActive: boolean;
+  isPopupOpen: boolean;
+  project: DatabaseProject;
+  aiSettings?: AiEngineSettings;
+  previewContext?: VoicePreviewContext;
+  voiceLanguage?: VoiceLanguageCode;
+  onVoiceLanguageChange?: (lang: VoiceLanguageCode) => void;
+  onClosePopup: () => void;
+  onStatusChange?: (status: LiveVoiceStatus) => void;
+  onExecuteVoiceTool: (
+    toolName: string,
+    args: Record<string, unknown>
+  ) => { ok: boolean; resultMessage: string };
+}
+
+const VOICE_PRESETS = [
+  { id: 'Zephyr', label: 'Zephyr (Clear)' },
+  { id: 'Puck', label: 'Puck (Conversational)' },
+  { id: 'Kore', label: 'Kore (Warm)' },
+  { id: 'Charon', label: 'Charon (Deep)' },
+  { id: 'Fenrir', label: 'Fenrir (Bold)' },
+];
+
+function float32ToPcm16Base64(float32: Float32Array): string {
+  const buf = new ArrayBuffer(float32.length * 2);
+  const view = new DataView(buf);
+  for (let i = 0; i < float32.length; i += 1) {
+    const s = Math.max(-1, Math.min(1, float32[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function pcm16Base64ToFloat32(base64: string): Float32Array {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const view = new DataView(bytes.buffer);
+  const sampleCount = Math.floor(bytes.byteLength / 2);
+  const out = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i += 1) {
+    out[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return out;
+}
+
+export function LiveVoiceDrawer({
+  isVoiceActive,
+  isPopupOpen,
+  project,
+  aiSettings,
+  previewContext,
+  voiceLanguage = 'auto',
+  onVoiceLanguageChange,
+  onClosePopup,
+  onStatusChange,
+  onExecuteVoiceTool,
+}: LiveVoiceDrawerProps) {
+  const activeAiMode = aiSettings?.mode || 'local_voice';
+  const [status, setStatus] = useState<LiveVoiceStatus>('idle');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [micAvailable, setMicAvailable] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [voiceName, setVoiceName] = useState('Zephyr');
+  const [textPrompt, setTextPrompt] = useState('');
+  const [sendingText, setSendingText] = useState(false);
+  const [transcripts, setTranscripts] = useState<VoiceTranscriptEntry[]>([]);
+  const [toolLogs, setToolLogs] = useState<VoiceToolCallLog[]>([]);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const recognitionRef = useRef<{
+    lang: string;
+    continuous: boolean;
+    interimResults: boolean;
+    onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+    onerror: ((ev: { error?: string }) => void) | null;
+    onend: (() => void) | null;
+    start: () => void;
+    stop: () => void;
+  } | null>(null);
+  const aiSettingsRef = useRef(aiSettings);
+  aiSettingsRef.current = aiSettings;
+  const activeAiModeRef = useRef(activeAiMode);
+  activeAiModeRef.current = activeAiMode;
+  const readyRef = useRef(false);
+  const mutedRef = useRef(false);
+  const speakerMutedRef = useRef(false);
+  const voiceNameRef = useRef(voiceName);
+  const isPopupOpenRef = useRef(isPopupOpen);
+  const isVoiceActiveRef = useRef(isVoiceActive);
+  const inputCtxRef = useRef<AudioContext | null>(null);
+  const outputCtxRef = useRef<AudioContext | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const silentGainRef = useRef<GainNode | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const nextStartTimeRef = useRef(0);
+  const aiSpeakingUntilRef = useRef(0);
+  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rafRef = useRef<number>(0);
+
+  // Turn/anti-repetition guards
+  const sealNextBubbleRef = useRef<{ user: boolean; gemini: boolean }>({
+    user: true,
+    gemini: true,
+  });
+  const lastVoiceToolAtRef = useRef(0);
+  const lastContextSentRef = useRef('');
+
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const previewContextRef = useRef(previewContext);
+  previewContextRef.current = previewContext;
+  const voiceLanguageRef = useRef<VoiceLanguageCode>(voiceLanguage);
+  voiceLanguageRef.current = voiceLanguage;
+  const onVoiceLanguageChangeRef = useRef(onVoiceLanguageChange);
+  onVoiceLanguageChangeRef.current = onVoiceLanguageChange;
+  const executeToolRef = useRef(onExecuteVoiceTool);
+  executeToolRef.current = onExecuteVoiceTool;
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    speakerMutedRef.current = speakerMuted;
+  }, [speakerMuted]);
+
+  useEffect(() => {
+    voiceNameRef.current = voiceName;
+  }, [voiceName]);
+
+  useEffect(() => {
+    isPopupOpenRef.current = isPopupOpen;
+  }, [isPopupOpen]);
+
+  useEffect(() => {
+    isVoiceActiveRef.current = isVoiceActive;
+  }, [isVoiceActive]);
+
+  useEffect(() => {
+    onStatusChangeRef.current?.(status);
+  }, [status]);
+
+  const appendTranscript = useCallback((speaker: 'user' | 'gemini' | 'system', text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    setTranscripts((prev) => {
+      const last = prev[prev.length - 1];
+      const shouldSeal = speaker === 'system' ? true : sealNextBubbleRef.current[speaker];
+
+      if (!shouldSeal && last && last.speaker === speaker && speaker !== 'system') {
+        // Avoid accidental duplicate delta echoes within the same turn
+        if (last.text === clean || last.text.endsWith(clean)) {
+          return prev;
+        }
+        const joined =
+          last.text.endsWith(' ') || clean.startsWith(' ')
+            ? `${last.text}${clean}`
+            : `${last.text} ${clean}`;
+        return [...prev.slice(0, -1), { ...last, text: joined }];
+      }
+
+      if (speaker === 'gemini' && last && last.speaker === 'gemini' && last.text === clean) {
+        return prev;
+      }
+
+      if (speaker !== 'system') {
+        sealNextBubbleRef.current[speaker] = false;
+      }
+
+      return [
+        ...prev.slice(-39),
+        { id: `vt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, speaker, text: clean },
+      ];
+    });
+  }, []);
+
+  const clearAudioPlayback = useCallback(() => {
+    for (const src of activeSourcesRef.current) {
+      try {
+        src.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    activeSourcesRef.current.clear();
+    aiSpeakingUntilRef.current = 0;
+    if (outputCtxRef.current) {
+      nextStartTimeRef.current = outputCtxRef.current.currentTime;
+    } else {
+      nextStartTimeRef.current = 0;
+    }
+    stopLocalSpeech();
+  }, []);
+
+  const playOutputChunk = useCallback((base64Audio: string) => {
+    if (speakerMutedRef.current) return;
+    const ctx = outputCtxRef.current;
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    const float32 = pcm16Base64ToFloat32(base64Audio);
+    if (float32.length === 0) return;
+
+    const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
+    audioBuffer.getChannelData(0).set(float32);
+
+    const source = ctx.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(ctx.destination);
+
+    const startTime = Math.max(ctx.currentTime, nextStartTimeRef.current);
+    const endTime = startTime + audioBuffer.duration;
+    source.start(startTime);
+    nextStartTimeRef.current = endTime;
+    aiSpeakingUntilRef.current = Math.max(aiSpeakingUntilRef.current, endTime);
+    activeSourcesRef.current.add(source);
+    source.onended = () => {
+      activeSourcesRef.current.delete(source);
+    };
+  }, []);
+
+  const stopSession = useCallback(() => {
+    readyRef.current = false;
+    lastContextSentRef.current = '';
+    sealNextBubbleRef.current = { user: true, gemini: true };
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current.onaudioprocess = null;
+      processorRef.current = null;
+    }
+    if (silentGainRef.current) {
+      try {
+        silentGainRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      silentGainRef.current = null;
+    }
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        track.stop();
+      }
+      streamRef.current = null;
+    }
+    if (inputCtxRef.current) {
+      void inputCtxRef.current.close().catch(() => {});
+      inputCtxRef.current = null;
+    }
+    clearAudioPlayback();
+    if (outputCtxRef.current) {
+      void outputCtxRef.current.close().catch(() => {});
+      outputCtxRef.current = null;
+    }
+    analyserRef.current = null;
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch {
+        // ignore
+      }
+      wsRef.current = null;
+    }
+    setStatus('idle');
+  }, [clearAudioPlayback]);
+
+  const startWaveformLoop = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    const draw = () => {
+      if (!isVoiceActiveRef.current) {
+        rafRef.current = 0;
+        return;
+      }
+      if (isPopupOpenRef.current) {
+        const canvas = waveCanvasRef.current;
+        const analyser = analyserRef.current;
+        if (canvas) {
+          const ctx2d = canvas.getContext('2d');
+          if (ctx2d) {
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx2d.clearRect(0, 0, w, h);
+            const barCount = 24;
+            const gap = 3;
+            const barW = Math.max(2, Math.floor((w - gap * (barCount - 1)) / barCount));
+
+            let bins: Uint8Array<ArrayBuffer> | null = null;
+            if (analyser && !mutedRef.current) {
+              bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+              analyser.getByteFrequencyData(bins);
+            }
+
+            for (let i = 0; i < barCount; i += 1) {
+              const amp = bins ? (bins[i % bins.length] ?? 0) / 255 : 0.06;
+              const barH = Math.max(4, Math.round(amp * (h - 6)));
+              const x = i * (barW + gap);
+              const y = Math.round((h - barH) / 2);
+              ctx2d.fillStyle = amp > 0.25 ? '#10b981' : '#38bdf8';
+              ctx2d.fillRect(x, y, barW, barH);
+            }
+          }
+        }
+      }
+      rafRef.current = requestAnimationFrame(draw);
+    };
+    rafRef.current = requestAnimationFrame(draw);
+  }, []);
+
+  const attachMicrophoneInput = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicAvailable(false);
+      return false;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      if (!isVoiceActiveRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return false;
+      }
+      streamRef.current = stream;
+
+      const inputCtx = new AudioContext({ sampleRate: 16000 });
+      if (inputCtx.state === 'suspended') {
+        await inputCtx.resume().catch(() => {});
+      }
+      inputCtxRef.current = inputCtx;
+
+      const source = inputCtx.createMediaStreamSource(stream);
+      const analyser = inputCtx.createAnalyser();
+      analyser.fftSize = 64;
+      analyserRef.current = analyser;
+      const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
+
+      const silentGain = inputCtx.createGain();
+      silentGain.gain.value = 0;
+      silentGainRef.current = silentGain;
+
+      source.connect(analyser);
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(inputCtx.destination);
+
+      processor.onaudioprocess = (e) => {
+        if (!readyRef.current || mutedRef.current) return;
+        const activeWs = wsRef.current;
+        if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
+
+        const channelData = e.inputBuffer.getChannelData(0);
+        let sumSquares = 0;
+        for (let i = 0; i < channelData.length; i += 1) {
+          const sample = channelData[i];
+          sumSquares += sample * sample;
+        }
+        const rms = Math.sqrt(sumSquares / channelData.length);
+
+        const outCtx = outputCtxRef.current;
+        const isAiSpeaking =
+          !speakerMutedRef.current &&
+          outCtx !== null &&
+          (activeSourcesRef.current.size > 0 || outCtx.currentTime < aiSpeakingUntilRef.current + 0.38);
+
+        if (isAiSpeaking && rms < 0.09) {
+          return;
+        }
+
+        const base64 = float32ToPcm16Base64(channelData);
+        activeWs.send(JSON.stringify({ type: 'audio', data: base64 }));
+      };
+
+      setMicAvailable(true);
+      return true;
+    } catch {
+      setMicAvailable(false);
+      return false;
+    }
+  }, []);
+
+  const processLocalOrOllamaPrompt = useCallback(
+    async (rawText: string) => {
+      const txt = rawText.trim();
+      if (!txt) return;
+      sealNextBubbleRef.current = { user: true, gemini: true };
+      appendTranscript('user', txt);
+
+      const detectedLang = detectSpokenLanguageSwitch(txt);
+      if (detectedLang && detectedLang !== voiceLanguageRef.current) {
+        onVoiceLanguageChangeRef.current?.(detectedLang);
+      }
+
+      const modeNow = activeAiModeRef.current;
+      const cfg = aiSettingsRef.current;
+      let replyText = '';
+      let calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+
+      if (modeNow === 'ollama') {
+        try {
+          const ollamaRes = await sendPromptToOllama({
+            url: cfg?.ollamaUrl || 'http://127.0.0.1:11434',
+            model: cfg?.ollamaModel || 'llama3.2',
+            prompt: txt,
+            systemInstruction: buildVoiceSystemInstruction(
+              projectRef.current,
+              voiceLanguageRef.current,
+              previewContextRef.current
+            ),
+            source: cfg?.ollamaSource,
+          });
+          replyText = ollamaRes.text;
+          calls = ollamaRes.functionCalls;
+        } catch {
+          const fallback = runLocalOfflineCommand(txt, projectRef.current, voiceLanguageRef.current);
+          replyText = `(Ollama offline — ran locally) ${fallback.text}`;
+          calls = fallback.functionCalls;
+        }
+      } else {
+        const localRes = runLocalOfflineCommand(txt, projectRef.current, voiceLanguageRef.current);
+        replyText = localRes.text;
+        calls = localRes.functionCalls;
+      }
+
+      const summaries: string[] = [];
+      for (const call of calls) {
+        lastVoiceToolAtRef.current = Date.now();
+        const res = executeToolRef.current(call.name, call.args);
+        summaries.push(res.resultMessage);
+        setToolLogs((prev) => [
+          {
+            id: `tl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            toolName: call.name,
+            summary: res.resultMessage,
+            ok: res.ok,
+            timestamp: new Date().toLocaleTimeString(),
+          },
+          ...prev.slice(0, 24),
+        ]);
+      }
+
+      const finalMsg = [replyText, ...summaries].filter(Boolean).join(' · ') || 'Done.';
+      sealNextBubbleRef.current = { user: true, gemini: true };
+      appendTranscript('gemini', finalMsg);
+      if (!speakerMutedRef.current && (cfg?.autoSpeakReplies ?? true)) {
+        speakLocally(finalMsg, {
+          voiceURI: cfg?.localVoiceURI || undefined,
+          rate: cfg?.localVoiceRate ?? 1,
+          lang: voiceLanguageRef.current,
+        });
+      }
+    },
+    [appendTranscript]
+  );
+
+  const startLocalVoiceSession = useCallback(() => {
+    stopSession();
+    setErrorMsg(null);
+    readyRef.current = true;
+    setStatus('live');
+    startWaveformLoop();
+
+    const SpeechRec = getSpeechRecognitionCtor();
+    if (!SpeechRec) {
+      setMicAvailable(false);
+      appendTranscript(
+        'system',
+        activeAiModeRef.current === 'ollama'
+          ? `Ollama Brain active (${aiSettingsRef.current?.ollamaModel || 'local'}) · Type commands below (browser voice input unavailable here).`
+          : 'Offline Local Voice ready (Zero API key) · Type any Tamil/English command below or test speaker replies.'
+      );
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.lang = voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US';
+      rec.onresult = (ev) => {
+        if (mutedRef.current) return;
+        const last = ev.results[ev.results.length - 1];
+        if (last && last.isFinal && last[0]?.transcript) {
+          void processLocalOrOllamaPrompt(last[0].transcript);
+        }
+      };
+      rec.onerror = (ev) => {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          setMicAvailable(false);
+        }
+      };
+      rec.onend = () => {
+        if (isVoiceActiveRef.current && activeAiModeRef.current !== 'gemini' && recognitionRef.current) {
+          try {
+            rec.start();
+          } catch {
+            // ignore restart race
+          }
+        }
+      };
+      rec.start();
+      recognitionRef.current = rec;
+      setMicAvailable(true);
+      appendTranscript(
+        'system',
+        activeAiModeRef.current === 'ollama'
+          ? `Ollama Local Brain (${aiSettingsRef.current?.ollamaModel || 'local'}) + Offline Voice active — zero API key required.`
+          : 'Offline Local Voice active (Zero API key) — speak or type in Tamil & English.'
+      );
+    } catch {
+      setMicAvailable(false);
+      appendTranscript(
+        'system',
+        'Offline Local Voice ready in Chat + Local Speaker mode (zero API key required).'
+      );
+    }
+  }, [appendTranscript, processLocalOrOllamaPrompt, startWaveformLoop, stopSession]);
+
+  const startLiveSession = useCallback(async () => {
+    if (activeAiModeRef.current === 'local_voice' || activeAiModeRef.current === 'ollama') {
+      startLocalVoiceSession();
+      return;
+    }
+    stopSession();
+    setErrorMsg(null);
+    setStatus('connecting');
+    setMicAvailable(false);
+
+    try {
+      if (typeof AudioContext !== 'undefined') {
+        const outputCtx = new AudioContext({ sampleRate: 24000 });
+        outputCtxRef.current = outputCtx;
+        nextStartTimeRef.current = outputCtx.currentTime;
+        aiSpeakingUntilRef.current = 0;
+      }
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/api/live-voice`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        const initialInstruction = buildVoiceSystemInstruction(
+          projectRef.current,
+          voiceLanguageRef.current,
+          previewContextRef.current
+        );
+        lastContextSentRef.current = initialInstruction;
+        ws.send(
+          JSON.stringify({
+            type: 'init',
+            voiceName: voiceNameRef.current,
+            systemInstruction: initialInstruction,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(event.data as string) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'ready') {
+          readyRef.current = true;
+          setStatus('live');
+          void attachMicrophoneInput().then((hasMic) => {
+            appendTranscript(
+              'system',
+              hasMic
+                ? 'Gemini Live connected (Mic + Chat + Full App Tools active).'
+                : 'Gemini Live connected in Chat + Audio Speaker mode (Microphone unavailable — type any command below).'
+            );
+          });
+          startWaveformLoop();
+        } else if (msg.type === 'audio' && typeof msg.data === 'string') {
+          if (outputCtxRef.current?.state === 'suspended') {
+            void outputCtxRef.current.resume().catch(() => {});
+          }
+          playOutputChunk(msg.data);
+        } else if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
+          sealNextBubbleRef.current.gemini = true;
+          appendTranscript('user', msg.text);
+          const detectedLang = detectSpokenLanguageSwitch(msg.text);
+          if (detectedLang && detectedLang !== voiceLanguageRef.current) {
+            onVoiceLanguageChangeRef.current?.(detectedLang);
+          }
+        } else if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
+          sealNextBubbleRef.current.user = true;
+          appendTranscript('gemini', msg.text);
+        } else if (msg.type === 'turn_complete') {
+          sealNextBubbleRef.current = { user: true, gemini: true };
+        } else if (msg.type === 'interrupted') {
+          sealNextBubbleRef.current = { user: true, gemini: true };
+          clearAudioPlayback();
+        } else if (msg.type === 'tool_calls' && Array.isArray(msg.calls)) {
+          lastVoiceToolAtRef.current = Date.now();
+          const functionResponses: Array<{
+            id?: string;
+            name: string;
+            response: Record<string, unknown>;
+          }> = [];
+          for (const rawCall of msg.calls) {
+            const call = rawCall as {
+              id?: string;
+              name?: string;
+              args?: Record<string, unknown>;
+            };
+            const name = String(call.name || '');
+            const res = executeToolRef.current(name, call.args ?? {});
+            setToolLogs((prev) => [
+              {
+                id: `tl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                toolName: name,
+                summary: res.resultMessage,
+                ok: res.ok,
+                timestamp: new Date().toLocaleTimeString(),
+              },
+              ...prev.slice(0, 24),
+            ]);
+            functionResponses.push({
+              id: call.id,
+              name,
+              response: {
+                result: res.resultMessage,
+                ok: res.ok,
+                tablesCount: projectRef.current.tables.length,
+              },
+            });
+          }
+          if (ws.readyState === WebSocket.OPEN && functionResponses.length > 0) {
+            ws.send(JSON.stringify({ type: 'tool_response', functionResponses }));
+          }
+        } else if (msg.type === 'error' && typeof msg.error === 'string') {
+          setErrorMsg(msg.error);
+          setStatus('error');
+          readyRef.current = false;
+        } else if (msg.type === 'closed') {
+          readyRef.current = false;
+          setStatus((prev) => (prev === 'error' ? 'error' : 'idle'));
+        }
+      };
+
+      ws.onerror = () => {
+        setErrorMsg('Live audio stream unavailable — text commands still work below via Gemini.');
+        setStatus('error');
+        readyRef.current = false;
+      };
+
+      ws.onclose = () => {
+        readyRef.current = false;
+        setStatus((prev) => (prev === 'error' ? 'error' : 'idle'));
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to start Gemini Live session.';
+      setErrorMsg(message);
+      setStatus('error');
+    }
+  }, [appendTranscript, attachMicrophoneInput, clearAudioPlayback, playOutputChunk, startLocalVoiceSession, startWaveformLoop, stopSession]);
+
+  // Start immediately when top-bar Voice AI is toggled ON; stop ONLY when toggled OFF
+  useEffect(() => {
+    if (isVoiceActive) {
+      void startLiveSession();
+    } else {
+      stopSession();
+    }
+  }, [isVoiceActive, activeAiMode, startLiveSession, stopSession]);
+
+  // Clean up on full app unmount only
+  useEffect(() => {
+    return () => {
+      stopSession();
+    };
+  }, [stopSession]);
+
+  // Keep Gemini Live synced ONLY on manual UI edits (skip right after voice tool execution to avoid turn repetition)
+  useEffect(() => {
+    if (!isVoiceActive || status !== 'live' || !readyRef.current) return;
+    if (Date.now() - lastVoiceToolAtRef.current < 3500) return;
+
+    const timer = setTimeout(() => {
+      if (Date.now() - lastVoiceToolAtRef.current < 3500) return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const nextInstruction = buildVoiceSystemInstruction(project, voiceLanguage, previewContext);
+      if (nextInstruction === lastContextSentRef.current) return;
+      lastContextSentRef.current = nextInstruction;
+      ws.send(
+        JSON.stringify({
+          type: 'context_update',
+          systemInstruction: nextInstruction,
+        })
+      );
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [isVoiceActive, previewContext, project, status, voiceLanguage]);
+
+  const handleSendTextToLive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const txt = textPrompt.trim();
+    if (!txt || sendingText) return;
+    if (outputCtxRef.current?.state === 'suspended') {
+      void outputCtxRef.current.resume().catch(() => {});
+    }
+
+    if (activeAiModeRef.current === 'local_voice' || activeAiModeRef.current === 'ollama') {
+      setSendingText(true);
+      setErrorMsg(null);
+      setTextPrompt('');
+      try {
+        await processLocalOrOllamaPrompt(txt);
+      } finally {
+        setSendingText(false);
+      }
+      return;
+    }
+
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN && readyRef.current) {
+      sealNextBubbleRef.current = { user: true, gemini: true };
+      ws.send(JSON.stringify({ type: 'text', text: txt }));
+      appendTranscript('user', txt);
+      setTextPrompt('');
+      return;
+    }
+
+    // Direct Gemini Interactions fallback if WebSocket Live audio channel isn't connected yet
+    setSendingText(true);
+    setErrorMsg(null);
+    sealNextBubbleRef.current = { user: true, gemini: true };
+    appendTranscript('user', txt);
+    setTextPrompt('');
+
+    try {
+      const resp = await fetch('/api/ai/live-command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: txt,
+          systemInstruction: buildVoiceSystemInstruction(
+            projectRef.current,
+            voiceLanguageRef.current,
+            previewContextRef.current
+          ),
+        }),
+      });
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        text?: string;
+        functionCalls?: Array<{ id?: string; name: string; args?: Record<string, unknown> }>;
+        error?: string;
+      };
+      if (!resp.ok || data.error) {
+        setErrorMsg(data.error || 'Gemini Live request failed.');
+        return;
+      }
+
+      const summaries: string[] = [];
+      for (const call of data.functionCalls ?? []) {
+        lastVoiceToolAtRef.current = Date.now();
+        const res = executeToolRef.current(call.name, call.args ?? {});
+        summaries.push(res.resultMessage);
+        setToolLogs((prev) => [
+          {
+            id: `tl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            toolName: call.name,
+            summary: res.resultMessage,
+            ok: res.ok,
+            timestamp: new Date().toLocaleTimeString(),
+          },
+          ...prev.slice(0, 24),
+        ]);
+      }
+
+      const replyText = [data.text, ...summaries].filter(Boolean).join(' · ');
+      if (replyText) {
+        sealNextBubbleRef.current.user = true;
+        appendTranscript('gemini', replyText);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach Gemini Live endpoint.');
+    } finally {
+      setSendingText(false);
+    }
+  };
+
+  // Popup visibility is strictly decoupled from session lifecycle:
+  // closing the popup keeps voice communication running in the background!
+  if (!isPopupOpen) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="false"
+      aria-label="Gemini Live Voice Assistant"
+      data-testid="live-voice-drawer"
+      className="fixed bottom-4 right-4 z-50 w-[min(420px,calc(100vw-24px))] max-h-[80vh] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl flex flex-col overflow-hidden"
+    >
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-gradient-to-r from-emerald-500/10 via-sky-500/10 to-violet-500/10">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+              status === 'live'
+                ? 'bg-emerald-500 text-white'
+                : status === 'connecting'
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-sky-500/15 text-sky-500 border border-sky-500/40'
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+              {activeAiMode === 'ollama'
+                ? `Ollama Voice (${aiSettings?.ollamaModel || 'local'})`
+                : activeAiMode === 'gemini'
+                  ? 'Gemini Live Voice Control'
+                  : 'Offline Local Voice (No API Key)'}
+            </h3>
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+              {status === 'live'
+                ? `${micAvailable ? 'Mic + Voice Active' : 'Local Chat + Speaker Active'} (${VOICE_LANGUAGES.find((l) => l.code === voiceLanguage)?.label ?? 'Tamil & English'})`
+                : status === 'connecting'
+                  ? 'Connecting...'
+                  : 'Chat & Voice Ready'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="live-voice-close-btn"
+          onClick={onClosePopup}
+          aria-label="Close Live Voice popup (keep voice running)"
+          title="Close popup (Voice AI continues running in background)"
+          className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Voice Controls & Waveform */}
+      <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5 bg-slate-50/70 dark:bg-slate-950/60">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+            {status === 'live' ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>{micAvailable ? 'Live Voice Active' : 'Gemini Live Ready'}</span>
+              </span>
+            ) : status === 'connecting' ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40">
+                <span>Connecting...</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-testid="live-voice-retry-btn"
+                onClick={() => void startLiveSession()}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Reconnect Live</span>
+              </button>
+            )}
+            {status === 'live' && !micAvailable && (
+              <button
+                type="button"
+                onClick={() => void attachMicrophoneInput()}
+                className="px-2 py-1 text-[10.5px] font-medium rounded-lg border border-cyan-500/50 bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 hover:bg-cyan-500/20"
+              >
+                Enable Mic
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={status !== 'live' || !micAvailable}
+              onClick={() => setMuted((m) => !m)}
+              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+              title={muted ? 'Unmute microphone' : 'Mute microphone'}
+              className={`p-1.5 rounded-lg border text-xs disabled:opacity-40 ${
+                muted
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {muted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSpeakerMuted((s) => !s);
+                if (!speakerMuted) clearAudioPlayback();
+              }}
+              aria-label={speakerMuted ? 'Unmute AI audio' : 'Mute AI audio'}
+              title={speakerMuted ? 'Unmute AI audio' : 'Mute AI audio'}
+              className={`p-1.5 rounded-lg border text-xs ${
+                speakerMuted
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            </button>
+            <select
+              aria-label="Gemini Live voice"
+              disabled={status === 'live' || status === 'connecting'}
+              value={voiceName}
+              onChange={(e) => setVoiceName(e.target.value)}
+              className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 disabled:opacity-50"
+            >
+              {VOICE_PRESETS.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <canvas
+          ref={waveCanvasRef}
+          width={360}
+          height={28}
+          className="w-full h-7 rounded-md bg-slate-900/5 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+        />
+
+        {errorMsg && (
+          <div
+            data-testid="live-voice-error"
+            className="p-2 rounded-lg border border-rose-500/40 bg-rose-500/10 text-[11px] text-rose-600 dark:text-rose-300"
+          >
+            {errorMsg}
+          </div>
+        )}
+      </div>
+
+      {/* Live Transcript + Voice Tool Log */}
+      <div className="flex-1 min-h-[160px] max-h-64 overflow-y-auto p-3 space-y-2.5 text-xs">
+        {toolLogs.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <Wrench className="w-3 h-3" />
+              <span>Executed Live Actions ({toolLogs.length})</span>
+            </div>
+            {toolLogs.slice(0, 5).map((log) => (
+              <div
+                key={log.id}
+                data-testid="voice-tool-log-item"
+                className={`px-2 py-1.5 rounded-md border text-[11px] flex items-center justify-between gap-2 ${
+                  log.ok
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+                }`}
+              >
+                <span className="truncate flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{log.summary}</span>
+                </span>
+                <span className="font-mono text-[9.5px] opacity-75 shrink-0">{log.timestamp}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          {transcripts.length === 0 ? (
+            <div className="p-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
+              <div className="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                <span>Ask Gemini Live (Full App + Preview Access):</span>
+              </div>
+              <ul className="space-y-0.5 font-mono text-[10.5px]">
+                <li>• &quot;Password box-ai users table password column-kku connect pannu&quot;</li>
+                <li>• &quot;Test live form with email demo@app.com and password 1234&quot;</li>
+                <li>• &quot;Fix all errors, run security checkup & export zip&quot;</li>
+                <li>• &quot;Orders table create pannu & users-kku link pannu&quot;</li>
+              </ul>
+            </div>
+          ) : (
+            transcripts.map((item) => (
+              <div
+                key={item.id}
+                className={`p-2 rounded-lg text-[11.5px] leading-relaxed ${
+                  item.speaker === 'user'
+                    ? 'ml-6 bg-sky-600 text-white'
+                    : item.speaker === 'system'
+                      ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px]'
+                      : 'mr-6 bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {item.text}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Text Prompt inside Live Session */}
+      <form
+        onSubmit={handleSendTextToLive}
+        className="p-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center gap-1.5 bg-white dark:bg-slate-900"
+      >
+        <input
+          type="text"
+          data-testid="live-voice-text-input"
+          value={textPrompt}
+          onChange={(e) => setTextPrompt(e.target.value)}
+          placeholder="Type a voice command or follow-up..."
+          className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:border-emerald-400"
+        />
+        <button
+          type="submit"
+          data-testid="live-voice-send-text-btn"
+          disabled={!textPrompt.trim()}
+          className="p-1.5 rounded-lg bg-sky-600 text-white hover:bg-sky-500 disabled:opacity-40"
+          aria-label="Send message to Gemini Live"
+        >
+          <Send className="w-3.5 h-3.5" />
+        </button>
+      </form>
+    </div>
+  );
+}

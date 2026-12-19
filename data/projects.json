@@ -1,0 +1,2265 @@
+[
+  {
+    "id": "proj_tab_1797234781195_e5v",
+    "name": "Workspace 11",
+    "dialect": "postgresql",
+    "tables": [
+      {
+        "id": "tbl_form_1797442883695",
+        "name": "login_Form",
+        "position": {
+          "x": 80,
+          "y": 110
+        },
+        "width": 826,
+        "bgColor": "#0f172a",
+        "borderColor": "#0284c7",
+        "accentColor": "#0ea5e9",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_form_id_1797442883694",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_form_1797442883694_0",
+            "name": "searchInput",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "searchInput NOT LIKE '%--%' AND searchInput NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_live_1797486800656_2_x9",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          },
+          {
+            "id": "col_1797487176391_5xs",
+            "name": "role",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_1797487242958_ox8",
+            "name": "role_2",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_1797487283821_7sk",
+            "name": "role_3",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797442883695",
+            "values": {
+              "col_form_id_1797442883694": 1,
+              "col_form_1797442883694_0": "sample_value"
+            }
+          },
+          {
+            "id": "row_preview_1797486799218_nzr",
+            "values": {
+              "col_form_id_1797442883694": 2,
+              "col_form_1797442883694_0": "",
+              "col_live_1797486800656_2_x9": "Pass@2026"
+            }
+          }
+        ],
+        "stepOrder": 1
+      },
+      {
+        "id": "tbl_form_1797486731509",
+        "name": "Login_Users",
+        "position": {
+          "x": 970,
+          "y": 110
+        },
+        "width": 463,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_form_id_1797486731509",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_form_1797486731509_0",
+            "name": "Email_Address",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "Email_Address NOT LIKE '%--%' AND Email_Address NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_form_1797486731509_1",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797486731509",
+            "values": {
+              "col_form_id_1797486731509": 1,
+              "col_form_1797486731509_0": "user@example.com",
+              "col_form_1797486731509_1": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 2
+      },
+      {
+        "id": "tbl_1797486733936_4h9",
+        "name": "Logins",
+        "position": {
+          "x": 1497,
+          "y": 110
+        },
+        "width": 868,
+        "bgColor": "#0c1b18",
+        "borderColor": "#059669",
+        "accentColor": "#10b981",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797486733936_1_gx",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797486733936_2_24",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797486733936_3_1v",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          },
+          {
+            "id": "col_1797486735033_c1e",
+            "name": "role",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_1797486913687_795",
+            "name": "role_2",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_1797486996658_aza",
+            "name": "role_3",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_preview_1797486799217_j4v",
+            "values": {
+              "col_1797486733936_1_gx": 1,
+              "col_1797486733936_2_24": "",
+              "col_1797486733936_3_1v": "",
+              "col_1797486735033_c1e": ""
+            }
+          },
+          {
+            "id": "row_preview_1797486921169_2jt",
+            "values": {
+              "col_1797486733936_1_gx": 2,
+              "col_1797486733936_2_24": "kaviyarasan@test.com",
+              "col_1797486733936_3_1v": "Pass@2026",
+              "col_1797486735033_c1e": "",
+              "col_1797486913687_795": ""
+            }
+          },
+          {
+            "id": "row_preview_1797487005819_8z7",
+            "values": {
+              "col_1797486733936_1_gx": 3,
+              "col_1797486733936_2_24": "kaviyarasan@test.com",
+              "col_1797486733936_3_1v": "Pass@2026",
+              "col_1797486735033_c1e": "admin",
+              "col_1797486913687_795": "",
+              "col_1797486996658_aza": ""
+            }
+          },
+          {
+            "id": "row_preview_1797487180858_ypl",
+            "values": {
+              "col_1797486733936_1_gx": 4,
+              "col_1797486733936_2_24": "kaviyarasan@test.com",
+              "col_1797486733936_3_1v": "Pass@2026",
+              "col_1797486735033_c1e": "",
+              "col_1797486913687_795": "",
+              "col_1797486996658_aza": ""
+            }
+          },
+          {
+            "id": "row_preview_1797487248127_489",
+            "values": {
+              "col_1797486733936_1_gx": 5,
+              "col_1797486733936_2_24": "kaviyarasan@test.com",
+              "col_1797486733936_3_1v": "Pass@2026",
+              "col_1797486735033_c1e": "",
+              "col_1797486913687_795": "",
+              "col_1797486996658_aza": ""
+            }
+          },
+          {
+            "id": "row_preview_1797487288607_bad",
+            "values": {
+              "col_1797486733936_1_gx": 6,
+              "col_1797486733936_2_24": "kaviyarasan@test.com",
+              "col_1797486733936_3_1v": "Pass@2026",
+              "col_1797486735033_c1e": "",
+              "col_1797486913687_795": "",
+              "col_1797486996658_aza": ""
+            }
+          }
+        ],
+        "stepOrder": 3
+      },
+      {
+        "id": "tbl_form_1797486794876",
+        "name": "Login_Users",
+        "position": {
+          "x": 80,
+          "y": 530
+        },
+        "width": 463,
+        "bgColor": "#1c1509",
+        "borderColor": "#d97706",
+        "accentColor": "#f59e0b",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_form_id_1797486794876",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_form_1797486794876_0",
+            "name": "Email_Address",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "Email_Address NOT LIKE '%--%' AND Email_Address NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_form_1797486794876_1",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797486794876",
+            "values": {
+              "col_form_id_1797486794876": 1,
+              "col_form_1797486794876_0": "user@example.com",
+              "col_form_1797486794876_1": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 4
+      },
+      {
+        "id": "tbl_1797486797063_9zg",
+        "name": "Logins_2",
+        "position": {
+          "x": 607,
+          "y": 530
+        },
+        "width": 430,
+        "bgColor": "#1e0e14",
+        "borderColor": "#e11d48",
+        "accentColor": "#f43f5e",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797486797063_1_95",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797486797063_2_3c",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797486797063_3_lx",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [],
+        "stepOrder": 5
+      },
+      {
+        "id": "tbl_form_1797486908996",
+        "name": "Login_Users",
+        "position": {
+          "x": 1101,
+          "y": 530
+        },
+        "width": 463,
+        "bgColor": "#0f172a",
+        "borderColor": "#475569",
+        "accentColor": "#64748b",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_form_id_1797486908996",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_form_1797486908996_0",
+            "name": "Email_Address",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "Email_Address NOT LIKE '%--%' AND Email_Address NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_form_1797486908996_1",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797486908996",
+            "values": {
+              "col_form_id_1797486908996": 1,
+              "col_form_1797486908996_0": "user@example.com",
+              "col_form_1797486908996_1": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 6
+      },
+      {
+        "id": "tbl_1797486911845_gjf",
+        "name": "Logins_3",
+        "position": {
+          "x": 80,
+          "y": 760
+        },
+        "width": 430,
+        "bgColor": "#0f172a",
+        "borderColor": "#0284c7",
+        "accentColor": "#0ea5e9",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797486911845_1_be",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797486911845_2_f6",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797486911845_3_p6",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [],
+        "stepOrder": 7
+      },
+      {
+        "id": "tbl_form_1797486992196",
+        "name": "Login_Users",
+        "position": {
+          "x": 574,
+          "y": 760
+        },
+        "width": 463,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_form_id_1797486992196",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_form_1797486992196_0",
+            "name": "Email_Address",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "Email_Address NOT LIKE '%--%' AND Email_Address NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_form_1797486992196_1",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797486992196",
+            "values": {
+              "col_form_id_1797486992196": 1,
+              "col_form_1797486992196_0": "user@example.com",
+              "col_form_1797486992196_1": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 8
+      },
+      {
+        "id": "tbl_1797486994916_cex",
+        "name": "Logins_4",
+        "position": {
+          "x": 1101,
+          "y": 760
+        },
+        "width": 430,
+        "bgColor": "#0c1b18",
+        "borderColor": "#059669",
+        "accentColor": "#10b981",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797486994916_1_yz",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797486994916_2_9n",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797486994916_3_au",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          },
+          {
+            "id": "col_fld_1797487109577_0_2",
+            "name": "user_id",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": true,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "isImage": false,
+            "references": {
+              "tableId": "tbl_fld_1797487109579_users_auto",
+              "columnId": "col_fld_1797487109579_users_auto_1"
+            }
+          },
+          {
+            "id": "col_fld_1797487109577_0_4",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "isImage": false,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          },
+          {
+            "id": "col_fld_1797487109577_0_5",
+            "name": "last_login",
+            "dataType": "DATETIME",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "isImage": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_fld_1797487109577_0_1_m1",
+            "values": {
+              "col_1797486994916_1_yz": 1,
+              "col_fld_1797487109577_0_2": 1,
+              "col_1797486994916_2_9n": "customer@shop.com",
+              "col_fld_1797487109577_0_4": "hashed_pass_01",
+              "col_fld_1797487109577_0_5": "2026-12-09 10:00:00"
+            }
+          },
+          {
+            "id": "row_form_1797489273687_m2",
+            "values": {
+              "col_1797486994916_1_yz": 2,
+              "col_1797486994916_2_9n": "user@example.com",
+              "col_1797486994916_3_au": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 9
+      },
+      {
+        "id": "tbl_1797489276362_4r7",
+        "name": "LoginAccounts",
+        "position": {
+          "x": 80,
+          "y": 1028
+        },
+        "width": 910,
+        "bgColor": "#0f172a",
+        "borderColor": "#475569",
+        "accentColor": "#64748b",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797489276362_1_d7",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797489276362_2_tm",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797489276362_3_0u",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          },
+          {
+            "id": "col_1797489278999_auw",
+            "name": "email_2",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email_2 NOT LIKE '%--%' AND email_2 NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797489341616_rt9",
+            "name": "email_3",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email_3 NOT LIKE '%--%' AND email_3 NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797489425611_vj2",
+            "name": "email_4",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email_4 NOT LIKE '%--%' AND email_4 NOT LIKE '%;%'"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797489336870_m1",
+            "values": {
+              "col_1797489276362_1_d7": 1,
+              "col_1797489276362_2_tm": "user@example.com",
+              "col_1797489276362_3_0u": "hashed_secret_123"
+            }
+          },
+          {
+            "id": "row_preview_1797489346030_nzg",
+            "values": {
+              "col_1797489276362_1_d7": 2,
+              "col_1797489276362_2_tm": "strict_tamil@jarvis.dev",
+              "col_1797489276362_3_0u": "",
+              "col_1797489278999_auw": "",
+              "col_1797489341616_rt9": ""
+            }
+          },
+          {
+            "id": "row_preview_1797489430743_qjx",
+            "values": {
+              "col_1797489276362_1_d7": 3,
+              "col_1797489276362_2_tm": "strict_tamil@jarvis.dev",
+              "col_1797489276362_3_0u": "",
+              "col_1797489278999_auw": "",
+              "col_1797489341616_rt9": "",
+              "col_1797489425611_vj2": ""
+            }
+          }
+        ],
+        "stepOrder": 10
+      },
+      {
+        "id": "tbl_1797489339345_xc2",
+        "name": "LoginAccounts_2",
+        "position": {
+          "x": 1054,
+          "y": 1028
+        },
+        "width": 430,
+        "bgColor": "#0f172a",
+        "borderColor": "#0284c7",
+        "accentColor": "#0ea5e9",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797489339345_1_yg",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797489339345_2_v0",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797489339345_3_s2",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797489420352_m1",
+            "values": {
+              "col_1797489339345_1_yg": 1,
+              "col_1797489339345_2_v0": "user@example.com",
+              "col_1797489339345_3_s2": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 11
+      },
+      {
+        "id": "tbl_1797489423002_hya",
+        "name": "LoginAccounts_3",
+        "position": {
+          "x": 1548,
+          "y": 1028
+        },
+        "width": 430,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797489423002_1_h7",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797489423002_2_lz",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_1797489423002_3_og",
+            "name": "password_hash",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "LENGTH(password_hash) >= 32"
+          },
+          {
+            "id": "col_form_1797489519978_1",
+            "name": "password",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797489519978_m1",
+            "values": {
+              "col_1797489423002_1_h7": 1,
+              "col_1797489423002_2_lz": "user@example.com",
+              "col_form_1797489519978_1": "hashed_secret_123"
+            }
+          },
+          {
+            "id": "row_form_1797659371674_m2",
+            "values": {
+              "col_1797489423002_1_h7": 2,
+              "col_1797489423002_2_lz": "user@example.com"
+            }
+          }
+        ],
+        "stepOrder": 12
+      },
+      {
+        "id": "tbl_1797659683011_ixc",
+        "name": "LoginUsers",
+        "position": {
+          "x": 80,
+          "y": 1334
+        },
+        "width": 694,
+        "bgColor": "#0c1b18",
+        "borderColor": "#059669",
+        "accentColor": "#10b981",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_1797659683012_1_is",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797659683012_2_ze",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true
+          },
+          {
+            "id": "col_1797659683012_3_cp",
+            "name": "password",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_1797659685866_yen",
+            "name": "email_2",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_1797659686816_g7y",
+            "name": "password_2",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_form_1797659717683_m1",
+            "values": {
+              "col_1797659683012_1_is": 1,
+              "col_1797659683012_2_ze": "user@example.com",
+              "col_1797659683012_3_cp": "hashed_secret_123"
+            }
+          }
+        ],
+        "stepOrder": 13
+      },
+      {
+        "id": "tbl_fld_1797487109579_users_auto",
+        "name": "Users",
+        "position": {
+          "x": 838,
+          "y": 1334
+        },
+        "width": 582,
+        "bgColor": "#1e0e14",
+        "borderColor": "#e11d48",
+        "accentColor": "#f43f5e",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_fld_1797487109579_users_auto_1",
+            "name": "user_id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true,
+            "isImage": false
+          },
+          {
+            "id": "col_fld_1797487109579_users_auto_2",
+            "name": "full_name",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "isImage": false
+          },
+          {
+            "id": "col_fld_1797487109579_users_auto_3",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": true,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "isImage": false,
+            "references": {
+              "tableId": "tbl_fld_1797487109577_0",
+              "columnId": "col_fld_1797487109577_0_3"
+            },
+            "checkConstraint": "email NOT LIKE '%--%' AND email NOT LIKE '%;%'"
+          },
+          {
+            "id": "col_fld_1797487109579_users_auto_4",
+            "name": "phone",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "isImage": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_fld_1797487109579_users_auto_1",
+            "values": {
+              "col_fld_1797487109579_users_auto_1": 1,
+              "col_fld_1797487109579_users_auto_2": "Aarav Sharma",
+              "col_fld_1797487109579_users_auto_3": "customer@shop.com",
+              "col_fld_1797487109579_users_auto_4": "9876543210"
+            }
+          },
+          {
+            "id": "row_preview_1797487180859_o2c",
+            "values": {
+              "col_fld_1797487109579_users_auto_1": 2,
+              "col_fld_1797487109579_users_auto_2": "",
+              "col_fld_1797487109579_users_auto_3": "",
+              "col_fld_1797487109579_users_auto_4": "kaviyarasan@test.com"
+            }
+          },
+          {
+            "id": "row_preview_1797487248130_gke",
+            "values": {
+              "col_fld_1797487109579_users_auto_1": 3,
+              "col_fld_1797487109579_users_auto_2": "",
+              "col_fld_1797487109579_users_auto_3": "",
+              "col_fld_1797487109579_users_auto_4": "kaviyarasan@test.com"
+            }
+          },
+          {
+            "id": "row_preview_1797487288608_ki8",
+            "values": {
+              "col_fld_1797487109579_users_auto_1": 4,
+              "col_fld_1797487109579_users_auto_2": "",
+              "col_fld_1797487109579_users_auto_3": "",
+              "col_fld_1797487109579_users_auto_4": "kaviyarasan@test.com"
+            }
+          }
+        ],
+        "stepOrder": 14
+      },
+      {
+        "id": "tbl_v_1797661786122_tcm",
+        "name": "Orders",
+        "position": {
+          "x": 1484,
+          "y": 1334
+        },
+        "width": 298,
+        "bgColor": "#1e0e14",
+        "borderColor": "#e11d48",
+        "accentColor": "#f43f5e",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_v_1797661786122_0",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_v_1797661786122_1",
+            "name": "name",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [],
+        "stepOrder": 15
+      },
+      {
+        "id": "tbl_html_page_1797489273687",
+        "name": "about",
+        "position": {
+          "x": 80,
+          "y": 1678
+        },
+        "width": 360,
+        "bgColor": "#0f172a",
+        "borderColor": "#475569",
+        "accentColor": "#64748b",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_html_id_1797489273687",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_html_title_1797489273687",
+            "name": "content",
+            "dataType": "TEXT",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "checkConstraint": "content NOT LIKE '%--%' AND content NOT LIKE '%;%'"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_html_fb_1797489273687",
+            "values": {
+              "col_html_id_1797489273687": 1,
+              "col_html_title_1797489273687": "about"
+            }
+          }
+        ],
+        "stepOrder": 16
+      },
+      {
+        "id": "tbl_v_1797661706300_6cg",
+        "name": "Table_16",
+        "position": {
+          "x": 504,
+          "y": 1678
+        },
+        "width": 313,
+        "bgColor": "#1c1509",
+        "borderColor": "#d97706",
+        "accentColor": "#f59e0b",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_v_1797661706300_0",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_v_1797661706300_1",
+            "name": "name",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [],
+        "stepOrder": 17
+      }
+    ],
+    "relationships": [],
+    "indexes": [],
+    "updatedAt": "2026-12-19T06:29:47.181Z",
+    "isTotalProjectLinked": true,
+    "liveLinks": [
+      {
+        "id": "link_1797269009758",
+        "pageTitle": "Products Catalog Endpoint",
+        "pageSlug": "/products",
+        "tableId": "tbl_fld_1797268905140_5",
+        "tableName": "Products",
+        "fields": [
+          {
+            "fieldName": "product_name",
+            "label": "Product Name",
+            "inputType": "text",
+            "required": true,
+            "columnId": "col_fld_1797268905140_5_2",
+            "columnName": "product_name"
+          },
+          {
+            "fieldName": "rate",
+            "label": "Rate",
+            "inputType": "number",
+            "required": true,
+            "columnId": "col_fld_1797268905140_5_3",
+            "columnName": "rate"
+          },
+          {
+            "fieldName": "details_description",
+            "label": "Details Description",
+            "inputType": "text",
+            "required": false,
+            "columnId": "col_fld_1797268905140_5_4",
+            "columnName": "details_description"
+          },
+          {
+            "fieldName": "gst",
+            "label": "Gst",
+            "inputType": "text",
+            "required": false,
+            "columnId": "col_fld_1797268905140_5_5",
+            "columnName": "gst"
+          },
+          {
+            "fieldName": "image",
+            "label": "Image",
+            "inputType": "text",
+            "required": false,
+            "columnId": "col_fld_1797268905140_5_6",
+            "columnName": "image"
+          },
+          {
+            "fieldName": "folder_location",
+            "label": "Folder Location",
+            "inputType": "text",
+            "required": false,
+            "columnId": "col_fld_1797268905140_5_7",
+            "columnName": "folder_location"
+          }
+        ],
+        "linkedAt": "2026-12-14T17:23:29.759Z"
+      },
+      {
+        "id": "link_1797269009758",
+        "pageTitle": "Users Profile Endpoint",
+        "pageSlug": "/users",
+        "tableId": "tbl_fld_1797268905145_users_auto",
+        "tableName": "Users",
+        "fields": [
+          {
+            "fieldName": "full_name",
+            "label": "Full Name",
+            "inputType": "text",
+            "required": true,
+            "columnId": "col_fld_1797268905145_users_auto_2",
+            "columnName": "full_name"
+          },
+          {
+            "fieldName": "email",
+            "label": "Email",
+            "inputType": "email",
+            "required": true,
+            "columnId": "col_fld_1797268905145_users_auto_3",
+            "columnName": "email"
+          },
+          {
+            "fieldName": "phone",
+            "label": "Phone",
+            "inputType": "text",
+            "required": false,
+            "columnId": "col_fld_1797268905145_users_auto_4",
+            "columnName": "phone"
+          }
+        ],
+        "linkedAt": "2026-12-14T17:23:29.758Z"
+      },
+      {
+        "id": "link_1797269009758",
+        "pageTitle": "Project Login Endpoint",
+        "pageSlug": "/login",
+        "tableId": "tbl_fld_1797268905139_4",
+        "tableName": "Login_Sessions",
+        "fields": [
+          {
+            "fieldName": "user_id",
+            "label": "User Id",
+            "inputType": "number",
+            "required": false,
+            "columnId": "col_fld_1797268905139_4_2",
+            "columnName": "user_id"
+          },
+          {
+            "fieldName": "email",
+            "label": "Email",
+            "inputType": "email",
+            "required": true,
+            "columnId": "col_fld_1797268905139_4_3",
+            "columnName": "email"
+          },
+          {
+            "fieldName": "password_hash",
+            "label": "Password Hash",
+            "inputType": "password",
+            "required": true,
+            "columnId": "col_fld_1797268905139_4_4",
+            "columnName": "password_hash"
+          },
+          {
+            "fieldName": "last_login",
+            "label": "Last Login",
+            "inputType": "text",
+            "required": false,
+            "columnId": "col_fld_1797268905139_4_5",
+            "columnName": "last_login"
+          }
+        ],
+        "linkedAt": "2026-12-14T17:23:29.758Z"
+      },
+      {
+        "id": "link_1797269009757",
+        "pageTitle": "E-Commerce Checkout & Orders",
+        "pageSlug": "/checkout",
+        "tableId": "tbl_link_1797269009757",
+        "tableName": "Orders",
+        "fields": [
+          {
+            "fieldName": "customer_name",
+            "label": "Customer Name",
+            "inputType": "text",
+            "required": true,
+            "columnId": "col_link_1797269009757_0",
+            "columnName": "customer_name"
+          },
+          {
+            "fieldName": "customer_email",
+            "label": "Customer Email",
+            "inputType": "email",
+            "required": true,
+            "columnId": "col_link_1797269009757_1",
+            "columnName": "customer_email"
+          },
+          {
+            "fieldName": "product_name",
+            "label": "Product",
+            "inputType": "text",
+            "required": true,
+            "columnId": "col_link_1797269009757_2",
+            "columnName": "product_name"
+          },
+          {
+            "fieldName": "quantity",
+            "label": "Quantity",
+            "inputType": "number",
+            "required": true,
+            "columnId": "col_link_1797269009757_3",
+            "columnName": "quantity"
+          },
+          {
+            "fieldName": "total_amount",
+            "label": "Total Amount",
+            "inputType": "number",
+            "required": true,
+            "columnId": "col_link_1797269009757_4",
+            "columnName": "total_amount"
+          }
+        ],
+        "linkedAt": "2026-12-14T17:23:29.758Z"
+      }
+    ],
+    "previewWires": [
+      {
+        "pageRoute": "/",
+        "sourcePath": "Login.tsx",
+        "anchorId": "el_input_email_0",
+        "anchorLabel": "Email Address",
+        "anchorTag": "input",
+        "fieldKey": "email",
+        "tableId": "tbl_1797486733936_4h9",
+        "columnId": "col_1797486733936_2_24",
+        "color": "#10b981",
+        "id": "pw_1797486998346_cl2",
+        "createdAt": "2026-12-17T05:56:38.346Z"
+      },
+      {
+        "pageRoute": "/",
+        "sourcePath": "Login.tsx",
+        "anchorId": "el_input_password_1",
+        "anchorLabel": "Password",
+        "anchorTag": "input",
+        "fieldKey": "password",
+        "tableId": "tbl_1797486733936_4h9",
+        "columnId": "col_1797486733936_3_1v",
+        "color": "#10b981",
+        "id": "pw_1797487002746_xop",
+        "createdAt": "2026-12-17T05:56:42.746Z"
+      },
+      {
+        "pageRoute": "/",
+        "sourcePath": "login_app/Login.tsx",
+        "anchorId": "el_input_email_0",
+        "anchorLabel": "Email Address",
+        "anchorTag": "input",
+        "fieldKey": "email",
+        "tableId": "tbl_fld_1797487109579_users_auto",
+        "columnId": "col_fld_1797487109579_users_auto_4",
+        "color": "#f43f5e",
+        "id": "pw_1797487287485_ifj",
+        "createdAt": "2026-12-17T06:01:27.485Z"
+      }
+    ]
+  },
+  {
+    "id": "proj_tab_1796909988246_hgv",
+    "name": "Workspace 5",
+    "dialect": "postgresql",
+    "tables": [
+      {
+        "id": "tbl_v_1797101033845_e3y",
+        "name": "StudentMarkList",
+        "position": {
+          "x": 80,
+          "y": 110
+        },
+        "width": 958,
+        "bgColor": "#0f172a",
+        "borderColor": "#0284c7",
+        "accentColor": "#0ea5e9",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_v_1797101033845_0",
+            "name": "student_id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_v_1797101033845_1",
+            "name": "student_name",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_v_1797101033845_2",
+            "name": "maths_mark",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_v_1797101033845_3",
+            "name": "science_mark",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_v_1797101033845_4",
+            "name": "english_mark",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_v_1797101033845_5",
+            "name": "total_marks",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "col_v_1797101033845_6",
+            "name": "average",
+            "dataType": "DECIMAL(10,2)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_v_1797101053279_h2o",
+            "values": {
+              "col_v_1797101033845_0": 1,
+              "col_v_1797101033845_1": "Arun",
+              "col_v_1797101033845_2": 85,
+              "col_v_1797101033845_3": 90,
+              "col_v_1797101033845_4": 88,
+              "col_v_1797101033845_5": 263,
+              "col_v_1797101033845_6": 87.67
+            }
+          },
+          {
+            "id": "row_v_1797101053280_o97",
+            "values": {
+              "col_v_1797101033845_0": 2,
+              "col_v_1797101033845_1": "Priya",
+              "col_v_1797101033845_2": 92,
+              "col_v_1797101033845_3": 88,
+              "col_v_1797101033845_4": 95,
+              "col_v_1797101033845_5": 275,
+              "col_v_1797101033845_6": 91.67
+            }
+          },
+          {
+            "id": "row_v_1797101053360_0yd",
+            "values": {
+              "col_v_1797101033845_0": 3,
+              "col_v_1797101033845_1": "Vijay",
+              "col_v_1797101033845_2": 78,
+              "col_v_1797101033845_3": 82,
+              "col_v_1797101033845_4": 80,
+              "col_v_1797101033845_5": 240,
+              "col_v_1797101033845_6": 80
+            }
+          },
+          {
+            "id": "row_v_1797101053418_3mc",
+            "values": {
+              "col_v_1797101033845_0": 4,
+              "col_v_1797101033845_1": "Anitha",
+              "col_v_1797101033845_2": 95,
+              "col_v_1797101033845_3": 96,
+              "col_v_1797101033845_4": 94,
+              "col_v_1797101033845_5": 285,
+              "col_v_1797101033845_6": 95
+            }
+          },
+          {
+            "id": "row_v_1797101054986_oyp",
+            "values": {
+              "col_v_1797101033845_0": 1,
+              "col_v_1797101033845_1": "Arun",
+              "col_v_1797101033845_2": 85,
+              "col_v_1797101033845_3": 90,
+              "col_v_1797101033845_4": 88,
+              "col_v_1797101033845_5": 263,
+              "col_v_1797101033845_6": 87.67
+            }
+          },
+          {
+            "id": "row_v_1797101058203_g35",
+            "values": {
+              "col_v_1797101033845_0": 2,
+              "col_v_1797101033845_1": "Priya",
+              "col_v_1797101033845_2": 92,
+              "col_v_1797101033845_3": 88,
+              "col_v_1797101033845_4": 95,
+              "col_v_1797101033845_5": 275,
+              "col_v_1797101033845_6": 91.67
+            }
+          },
+          {
+            "id": "row_gen_1797192168888_0_908",
+            "values": {
+              "col_v_1797101033845_0": 5,
+              "col_v_1797101033845_1": "Ananya Patel",
+              "col_v_1797101033845_2": 31,
+              "col_v_1797101033845_3": 31,
+              "col_v_1797101033845_4": 31,
+              "col_v_1797101033845_5": 31,
+              "col_v_1797101033845_6": 107.49
+            }
+          },
+          {
+            "id": "row_gen_1797192168888_1_zz6",
+            "values": {
+              "col_v_1797101033845_0": 6,
+              "col_v_1797101033845_1": "Aarav Walker",
+              "col_v_1797101033845_2": 34,
+              "col_v_1797101033845_3": 34,
+              "col_v_1797101033845_4": 34,
+              "col_v_1797101033845_5": 34,
+              "col_v_1797101033845_6": 119.99
+            }
+          },
+          {
+            "id": "row_gen_1797192168888_2_06x",
+            "values": {
+              "col_v_1797101033845_0": 7,
+              "col_v_1797101033845_1": "Meera Bennett",
+              "col_v_1797101033845_2": 37,
+              "col_v_1797101033845_3": 37,
+              "col_v_1797101033845_4": 37,
+              "col_v_1797101033845_5": 37,
+              "col_v_1797101033845_6": 132.49
+            }
+          },
+          {
+            "id": "row_gen_1797192168888_3_xh2",
+            "values": {
+              "col_v_1797101033845_0": 8,
+              "col_v_1797101033845_1": "Liam Iyer",
+              "col_v_1797101033845_2": 40,
+              "col_v_1797101033845_3": 40,
+              "col_v_1797101033845_4": 40,
+              "col_v_1797101033845_5": 40,
+              "col_v_1797101033845_6": 144.99
+            }
+          },
+          {
+            "id": "row_gen_1797192168888_4_gql",
+            "values": {
+              "col_v_1797101033845_0": 9,
+              "col_v_1797101033845_1": "Sophia Brooks",
+              "col_v_1797101033845_2": 43,
+              "col_v_1797101033845_3": 43,
+              "col_v_1797101033845_4": 43,
+              "col_v_1797101033845_5": 43,
+              "col_v_1797101033845_6": 157.49
+            }
+          },
+          {
+            "id": "row_preview_1797401474177_8k9",
+            "values": {
+              "col_v_1797101033845_0": 10,
+              "col_v_1797101033845_1": "Verified User 1",
+              "col_v_1797101033845_2": "42",
+              "col_v_1797101033845_3": "42",
+              "col_v_1797101033845_4": "42",
+              "col_v_1797101033845_5": "",
+              "col_v_1797101033845_6": ""
+            }
+          }
+        ],
+        "stepOrder": 1
+      },
+      {
+        "id": "tbl_v_1797189787666_08u",
+        "name": "users",
+        "position": {
+          "x": 1102,
+          "y": 110
+        },
+        "width": 298,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_v_1797189787666_0",
+            "name": "id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "col_v_1797189787666_1",
+            "name": "name",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [],
+        "stepOrder": 2
+      }
+    ],
+    "relationships": [],
+    "indexes": [],
+    "updatedAt": "2026-12-16T06:11:15.176Z",
+    "mysqlObjects": {
+      "views": [
+        {
+          "id": "view_default_1",
+          "name": "v_users_summary",
+          "selectSql": "SELECT * FROM Users;",
+          "description": "Joined live view over Users"
+        }
+      ],
+      "triggers": [
+        {
+          "id": "trg_default_1",
+          "name": "trg_after_users_insert",
+          "tableName": "Users",
+          "timing": "AFTER",
+          "event": "INSERT",
+          "bodySql": "SET @last_inserted_table = 'Users';"
+        }
+      ],
+      "procedures": [
+        {
+          "id": "proc_default_1",
+          "name": "sp_get_users_records",
+          "params": "IN row_limit INT",
+          "bodySql": "SELECT * FROM Users LIMIT row_limit;"
+        }
+      ],
+      "users": [
+        {
+          "id": "mysql_usr_root",
+          "username": "root",
+          "host": "localhost",
+          "privileges": "ALL PRIVILEGES ON *.* WITH GRANT OPTION",
+          "active": true
+        },
+        {
+          "id": "mysql_usr_app",
+          "username": "jarvis_app",
+          "host": "%",
+          "privileges": "SELECT, INSERT, UPDATE, DELETE ON *.*",
+          "active": true
+        },
+        {
+          "id": "mysql_usr_ro",
+          "username": "analytics_ro",
+          "host": "%",
+          "privileges": "SELECT, SHOW VIEW ON *.*",
+          "active": true
+        },
+        {
+          "id": "usr_1797100130745",
+          "username": "kavi",
+          "host": "%",
+          "privileges": "SELECT, INSERT, UPDATE ON workspace_5.*",
+          "active": true
+        }
+      ]
+    }
+  },
+  {
+    "id": "proj_university",
+    "name": "University Academic Schema",
+    "dialect": "sqlite",
+    "updatedAt": "2026-12-19T06:29:38.321Z",
+    "tables": [
+      {
+        "id": "tbl_departments",
+        "name": "Departments",
+        "position": {
+          "x": 60,
+          "y": 120
+        },
+        "width": 510,
+        "bgColor": "#0f172a",
+        "borderColor": "#0284c7",
+        "accentColor": "#0ea5e9",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_dept_id",
+            "name": "department_id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true,
+            "width": 140
+          },
+          {
+            "id": "col_dept_name",
+            "name": "department_name",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "width": 180
+          },
+          {
+            "id": "col_dept_building",
+            "name": "building",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": false,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "defaultValue": "'Main Hall'",
+            "width": 140
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_d1",
+            "values": {
+              "col_dept_id": 1,
+              "col_dept_name": "Computer Science",
+              "col_dept_building": "Turing Wing"
+            }
+          },
+          {
+            "id": "row_d2",
+            "values": {
+              "col_dept_id": 2,
+              "col_dept_name": "Electrical Engineering",
+              "col_dept_building": "Tesla Hall"
+            }
+          },
+          {
+            "id": "row_d3",
+            "values": {
+              "col_dept_id": 3,
+              "col_dept_name": "Data Science",
+              "col_dept_building": "Lovelace Center"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_students",
+        "name": "Students",
+        "position": {
+          "x": 600,
+          "y": 110
+        },
+        "width": 560,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": true,
+        "columns": [
+          {
+            "id": "col_stu_id",
+            "name": "student_id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true,
+            "width": 120
+          },
+          {
+            "id": "col_stu_name",
+            "name": "student_name",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "width": 160
+          },
+          {
+            "id": "col_stu_gpa",
+            "name": "gpa",
+            "dataType": "DECIMAL(10,2)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "defaultValue": "3.0",
+            "width": 90
+          },
+          {
+            "id": "col_stu_dept_id",
+            "name": "department_id",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": true,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "width": 140,
+            "references": {
+              "tableId": "tbl_departments",
+              "columnId": "col_dept_id"
+            }
+          }
+        ],
+        "rows": [
+          {
+            "id": "row_s1",
+            "values": {
+              "col_stu_id": 101,
+              "col_stu_name": "Maya Lin",
+              "col_stu_gpa": 3.92,
+              "col_stu_dept_id": 1
+            }
+          },
+          {
+            "id": "row_s2",
+            "values": {
+              "col_stu_id": 102,
+              "col_stu_name": "Liam Patel",
+              "col_stu_gpa": 3.68,
+              "col_stu_dept_id": 1
+            }
+          },
+          {
+            "id": "row_s3",
+            "values": {
+              "col_stu_id": 103,
+              "col_stu_name": "Elena Rostova",
+              "col_stu_gpa": 3.84,
+              "col_stu_dept_id": 2
+            }
+          },
+          {
+            "id": "row_s4",
+            "values": {
+              "col_stu_id": 104,
+              "col_stu_name": "Marcus Vance",
+              "col_stu_gpa": 3.55,
+              "col_stu_dept_id": 3
+            }
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "id": "rel_students_departments",
+        "sourceTableId": "tbl_students",
+        "sourceColumnId": "col_stu_dept_id",
+        "targetTableId": "tbl_departments",
+        "targetColumnId": "col_dept_id",
+        "type": "one-to-many",
+        "onDelete": "RESTRICT",
+        "onUpdate": "CASCADE"
+      }
+    ]
+  },
+  {
+    "id": "proj_ecommerce",
+    "name": "E-Commerce Storefront",
+    "dialect": "postgresql",
+    "updatedAt": "2026-12-12T18:23:52.139Z",
+    "tables": [
+      {
+        "id": "tbl_customers",
+        "name": "Customers",
+        "position": {
+          "x": 60,
+          "y": 100
+        },
+        "width": 330,
+        "bgColor": "#0f172a",
+        "borderColor": "#0284c7",
+        "accentColor": "#0ea5e9",
+        "textAlign": "left",
+        "showRowsOnCanvas": false,
+        "columns": [
+          {
+            "id": "c_id",
+            "name": "customer_id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "c_email",
+            "name": "email",
+            "dataType": "VARCHAR(255)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true
+          },
+          {
+            "id": "c_name",
+            "name": "full_name",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          }
+        ],
+        "rows": [
+          {
+            "id": "r_c1",
+            "values": {
+              "c_id": 1,
+              "email": "ada@analytical.org",
+              "full_name": "Ada Lovelace"
+            }
+          },
+          {
+            "id": "r_c2",
+            "values": {
+              "c_id": 2,
+              "email": "alan@bletchley.uk",
+              "full_name": "Alan Turing"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_orders",
+        "name": "Orders",
+        "position": {
+          "x": 470,
+          "y": 100
+        },
+        "width": 340,
+        "bgColor": "#131126",
+        "borderColor": "#7c3aed",
+        "accentColor": "#8b5cf6",
+        "textAlign": "left",
+        "showRowsOnCanvas": false,
+        "columns": [
+          {
+            "id": "o_id",
+            "name": "order_id",
+            "dataType": "INT",
+            "isPrimaryKey": true,
+            "isForeignKey": false,
+            "isUnique": true,
+            "isNotNull": true,
+            "isAutoIncrement": true,
+            "isIndexed": true
+          },
+          {
+            "id": "o_cust",
+            "name": "customer_id",
+            "dataType": "INT",
+            "isPrimaryKey": false,
+            "isForeignKey": true,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": true,
+            "references": {
+              "tableId": "tbl_customers",
+              "columnId": "c_id"
+            }
+          },
+          {
+            "id": "o_total",
+            "name": "total_amount",
+            "dataType": "DECIMAL(10,2)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false
+          },
+          {
+            "id": "o_status",
+            "name": "status",
+            "dataType": "VARCHAR(100)",
+            "isPrimaryKey": false,
+            "isForeignKey": false,
+            "isUnique": false,
+            "isNotNull": true,
+            "isAutoIncrement": false,
+            "isIndexed": false,
+            "defaultValue": "'pending'"
+          }
+        ],
+        "rows": [
+          {
+            "id": "r_o1",
+            "values": {
+              "o_id": 5001,
+              "o_cust": 1,
+              "total_amount": 149.5,
+              "status": "paid"
+            }
+          },
+          {
+            "id": "r_o2",
+            "values": {
+              "o_id": 5002,
+              "o_cust": 2,
+              "total_amount": 89,
+              "status": "shipped"
+            }
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "id": "rel_orders_customers",
+        "sourceTableId": "tbl_orders",
+        "sourceColumnId": "o_cust",
+        "targetTableId": "tbl_customers",
+        "targetColumnId": "c_id",
+        "type": "one-to-many",
+        "onDelete": "CASCADE",
+        "onUpdate": "CASCADE"
+      }
+    ]
+  }
+]

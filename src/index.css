@@ -1,0 +1,293 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* React Flow theme integration */
+.react-flow__attribution {
+  display: none;
+}
+
+.react-flow__controls {
+  border: 1px solid rgba(139, 92, 246, 0.28);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px -8px rgba(4, 5, 15, 0.55);
+}
+
+.dark .react-flow__controls-button {
+  background-color: rgba(16, 19, 36, 0.94);
+  border-bottom: 1px solid rgba(37, 43, 72, 0.9);
+  color: #cbd5e1;
+  fill: #cbd5e1;
+}
+
+.dark .react-flow__controls-button:hover {
+  background-color: rgba(124, 58, 237, 0.2);
+  color: #c4b5fd;
+  fill: #c4b5fd;
+}
+
+.react-flow__minimap {
+  border-radius: 12px;
+  border: 1px solid rgba(37, 43, 72, 0.9);
+  overflow: hidden;
+}
+
+.react-flow__edgelabel-renderer {
+  z-index: 2000 !important;
+}
+
+/* Smooth pulsing & flowing animation for SVG relationship lines */
+@keyframes jarvisEdgeFlow {
+  0% {
+    stroke-dashoffset: 40;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes jarvisEdgePulse {
+  0%,
+  100% {
+    opacity: 0.32;
+    stroke-width: 5px;
+  }
+  50% {
+    opacity: 0.72;
+    stroke-width: 8px;
+  }
+}
+
+@keyframes jarvisEdgePulseSelected {
+  0%,
+  100% {
+    opacity: 0.65;
+    stroke-width: 8px;
+  }
+  50% {
+    opacity: 1;
+    stroke-width: 13px;
+  }
+}
+
+.jarvis-edge-glow {
+  animation: jarvisEdgePulse 2.6s ease-in-out infinite;
+}
+
+.jarvis-edge-glow-selected {
+  animation: jarvisEdgePulseSelected 1.35s ease-in-out infinite;
+}
+
+.jarvis-edge-flow {
+  stroke-dasharray: 8 12;
+  animation: jarvisEdgeFlow 1.35s linear infinite;
+}
+
+.jarvis-edge-flow-selected {
+  stroke-dasharray: 10 10;
+  animation: jarvisEdgeFlow 0.75s linear infinite;
+}
+
+/* Smooth glowing pulse animation for newly synced/inserted database table rows */
+@keyframes jarvisRowFlash {
+  0% {
+    background-color: rgba(16, 185, 129, 0.52);
+    box-shadow:
+      0 0 0 2px rgba(34, 211, 238, 0.95),
+      0 0 22px 4px rgba(16, 185, 129, 0.55),
+      inset 0 0 12px rgba(52, 211, 153, 0.55);
+  }
+  30% {
+    background-color: rgba(6, 182, 212, 0.36);
+    box-shadow:
+      0 0 0 2px rgba(52, 211, 153, 0.9),
+      0 0 26px 6px rgba(34, 211, 238, 0.45),
+      inset 0 0 10px rgba(34, 211, 238, 0.35);
+  }
+  65% {
+    background-color: rgba(16, 185, 129, 0.2);
+    box-shadow:
+      0 0 0 1px rgba(52, 211, 153, 0.55),
+      0 0 14px 2px rgba(16, 185, 129, 0.28),
+      inset 0 0 6px rgba(16, 185, 129, 0.2);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow:
+      0 0 0 0 transparent,
+      0 0 0 0 transparent,
+      inset 0 0 0 0 transparent;
+  }
+}
+
+@keyframes jarvisLiveDraftPulse {
+  0%,
+  100% {
+    background-color: rgba(6, 182, 212, 0.14);
+    box-shadow:
+      inset 0 0 0 1px rgba(34, 211, 238, 0.65),
+      0 0 14px rgba(34, 211, 238, 0.22);
+  }
+  50% {
+    background-color: rgba(16, 185, 129, 0.24);
+    box-shadow:
+      inset 0 0 0 1.5px rgba(52, 211, 153, 0.95),
+      0 0 22px rgba(16, 185, 129, 0.42);
+  }
+}
+
+.jarvis-row-flash,
+.jarvis-row-flash > td {
+  animation: jarvisRowFlash 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.jarvis-live-draft-pulse,
+.jarvis-live-draft-pulse > td {
+  animation: jarvisLiveDraftPulse 1.5s ease-in-out infinite;
+}
+
+/* Glowing audio-waveform pulse indicator for active Voice AI button */
+@keyframes jarvisVoiceHalo {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes jarvisVoiceWave {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.jarvis-voice-halo {
+  animation: jarvisVoiceHalo 1.65s ease-in-out infinite;
+}
+
+.jarvis-voice-wave-bar {
+  transform-origin: center bottom;
+  animation: jarvisVoiceWave 0.88s ease-in-out infinite;
+  filter: drop-shadow(0 0 4px rgba(167, 243, 208, 0.95));
+}
+
+.jarvis-wave-1 {
+  animation-delay: 0ms;
+}
+
+.jarvis-wave-2 {
+  animation-delay: 160ms;
+}
+
+.jarvis-wave-3 {
+  animation-delay: 320ms;
+}
+
+.jarvis-wave-4 {
+  animation-delay: 110ms;
+}
+
+.jarvis-wave-5 {
+  animation-delay: 250ms;
+}
+
+/* Orbiting checkpoint dots around active Voice Mic or AI Agent */
+@keyframes jarvisMicOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.jarvis-mic-orbit {
+  animation: jarvisMicOrbit 3.2s linear infinite;
+}
+
+.jarvis-orbit-dot {
+  box-shadow: 0 0 8px currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jarvis-edge-glow,
+  .jarvis-edge-glow-selected,
+  .jarvis-edge-flow,
+  .jarvis-edge-flow-selected,
+  .jarvis-voice-halo,
+  .jarvis-voice-wave-bar,
+  .jarvis-mic-orbit {
+    animation: none;
+  }
+  .jarvis-row-flash,
+  .jarvis-row-flash > td {
+    animation: none;
+    background-color: rgba(16, 185, 129, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45);
+  }
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.55);
+}
