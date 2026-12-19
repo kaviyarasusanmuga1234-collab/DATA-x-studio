@@ -21,6 +21,7 @@ import {
 import { analyzeHtmlFile } from '../engine/fileAnalyzer';
 import { resolveTableImageSrc } from '../engine/imageResolver';
 import { validateNewRelationship } from '../engine/schemaValidator';
+import { safeJsonFetch } from '../lib/backendStatus';
 import { SafeImage } from './SafeImage';
 import {
   AiConnectionsPlan,
@@ -510,7 +511,13 @@ export function AiSchemaModal({
     setChatLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/ai/project-assistant', {
+      const res = await safeJsonFetch<{
+        answer?: string;
+        suggestedQueries?: string[];
+        sources?: Array<{ title: string; uri: string }>;
+        modelUsed?: string;
+        error?: string;
+      }>('/api/ai/project-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -522,19 +529,18 @@ export function AiSchemaModal({
           useSearch: useSearchGrounding,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'AI Assistant could not respond.');
+      if (!res.ok || !res.data) {
+        setError(res.error || 'AI Assistant could not respond.');
       } else {
         setChatMessages((prev) => [
           ...prev,
           {
             id: `a_${Date.now()}`,
             role: 'assistant',
-            text: data.answer || 'No response returned.',
-            queries: Array.isArray(data.suggestedQueries) ? data.suggestedQueries : [],
-            sources: Array.isArray(data.sources) ? data.sources : [],
-            modelUsed: typeof data.modelUsed === 'string' ? data.modelUsed : chatModel,
+            text: res.data!.answer || 'No response returned.',
+            queries: Array.isArray(res.data!.suggestedQueries) ? res.data!.suggestedQueries : [],
+            sources: Array.isArray(res.data!.sources) ? res.data!.sources : [],
+            modelUsed: typeof res.data!.modelUsed === 'string' ? res.data!.modelUsed : chatModel,
           },
         ]);
       }
@@ -553,17 +559,22 @@ export function AiSchemaModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/ai/analyze-project', {
+      const res = await safeJsonFetch<{
+        projectName?: string;
+        summary?: string;
+        tables?: unknown[];
+        relationships?: unknown[];
+        error?: string;
+      }>('/api/ai/analyze-project', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ codeOrDescription: prompt, fileName }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'AI project analysis failed.');
+      if (!res.ok || !res.data) {
+        setError(res.error || 'AI project analysis failed.');
         return;
       }
-      onGenerated(data);
+      onGenerated(res.data as Parameters<typeof onGenerated>[0]);
       setPrompt('');
       setFileName('');
       onClose();
@@ -1237,17 +1248,16 @@ export function AiConnectionsModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/ai/connections', {
+      const res = await safeJsonFetch<AiConnectionsPlan & { error?: string }>('/api/ai/connections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'AI Connections analysis failed.');
+      if (!res.ok || !res.data) {
+        setError(res.error || 'AI Connections analysis failed.');
         return;
       }
-      setPlan(data as AiConnectionsPlan);
+      setPlan(res.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error.');
     } finally {

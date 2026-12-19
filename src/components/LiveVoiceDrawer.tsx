@@ -31,7 +31,11 @@ import {
   type SpeechRecognitionLike,
 } from '../engine/localOfflineAgent';
 import type { AiEngineSettings } from './AiModelSettingsModal';
-import { checkBackendAvailable } from '../lib/backendStatus';
+import {
+  checkBackendAvailable,
+  checkGeminiHttpAvailable,
+  safeJsonFetch,
+} from '../lib/backendStatus';
 import type { DatabaseProject } from '../types/schema';
 
 export interface VoiceToolCallLog {
@@ -139,6 +143,9 @@ export function LiveVoiceDrawer({
   const recRestartAttemptsRef = useRef(0);
   const recFatalErrorRef = useRef(false);
   const recLangFallbackUsedRef = useRef(false);
+  const [isGeminiHttpMode, setIsGeminiHttpMode] = useState(false);
+  const geminiHttpBridgeRef = useRef(false);
+  const speechLoopActiveRef = useRef(false);
   const aiSettingsRef = useRef(aiSettings);
   aiSettingsRef.current = aiSettings;
   const activeAiModeRef = useRef(activeAiMode);
@@ -294,6 +301,9 @@ export function LiveVoiceDrawer({
 
   const stopSession = useCallback(() => {
     readyRef.current = false;
+    geminiHttpBridgeRef.current = false;
+    speechLoopActiveRef.current = false;
+    setIsGeminiHttpMode(false);
     lastContextSentRef.current = '';
     sealNextBubbleRef.current = { user: true, gemini: true };
     if (rafRef.current) {
@@ -494,7 +504,7 @@ export function LiveVoiceDrawer({
       localRestartTimerRef.current = null;
       if (
         !isVoiceActiveRef.current ||
-        activeAiModeRef.current === 'gemini' ||
+        !speechLoopActiveRef.current ||
         mutedRef.current ||
         isLocalSpeakingRef.current ||
         recFatalErrorRef.current
@@ -539,8 +549,53 @@ export function LiveVoiceDrawer({
       const cfg = aiSettingsRef.current;
       let replyText = '';
       let calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      let shouldFallbackOffline = false;
+      let fallbackPrefix = '';
 
-      if (modeNow === 'ollama') {
+      if (geminiHttpBridgeRef.current && modeNow === 'gemini') {
+        const res = await safeJsonFetch<{
+          ok?: boolean;
+          text?: string;
+          functionCalls?: Array<{ id?: string; name: string; args?: Record<string, unknown> }>;
+          error?: string;
+        }>('/api/ai/live-command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: txt,
+            systemInstruction: buildVoiceSystemInstruction(
+              projectRef.current,
+              voiceLanguageRef.current,
+              previewContextRef.current
+            ),
+          }),
+        });
+        if (res.ok && res.data && !res.data.error) {
+          replyText = (res.data.text || '').trim();
+          calls = (res.data.functionCalls ?? []).map((fc) => ({
+            name: fc.name,
+            args: fc.args ?? {},
+          }));
+          setErrorMsg(null);
+        } else {
+          // Never throw JSON parse errors on 405/404/503/empty body; fall back cleanly to offline voice
+          shouldFallbackOffline = true;
+          const isTa = voiceLanguageRef.current === 'ta';
+          if (res.status === 503) {
+            fallbackPrefix = isTa
+              ? '(Gemini API Key இல்லை — ஆஃப்லைன் பதில்)'
+              : '(Gemini key not set — offline reply)';
+          } else {
+            fallbackPrefix = isTa
+              ? '(ஆஃப்லைன் பதில்)'
+              : '(Offline fallback)';
+          }
+          if (res.status === 405 || res.status === 404 || res.status === 503) {
+            geminiHttpBridgeRef.current = false;
+            setIsGeminiHttpMode(false);
+          }
+        }
+      } else if (modeNow === 'ollama') {
         try {
           const ollamaRes = await sendPromptToOllama({
             url: cfg?.ollamaUrl || 'http://127.0.0.1:11434',
@@ -556,13 +611,16 @@ export function LiveVoiceDrawer({
           replyText = ollamaRes.text;
           calls = ollamaRes.functionCalls;
         } catch {
-          const fallback = runLocalOfflineCommand(txt, projectRef.current, voiceLanguageRef.current);
-          replyText = `(Ollama offline — ran locally) ${fallback.text}`;
-          calls = fallback.functionCalls;
+          shouldFallbackOffline = true;
+          fallbackPrefix = '(Ollama offline — ran locally)';
         }
       } else {
+        shouldFallbackOffline = true;
+      }
+
+      if (shouldFallbackOffline) {
         const localRes = runLocalOfflineCommand(txt, projectRef.current, voiceLanguageRef.current);
-        replyText = localRes.text;
+        replyText = fallbackPrefix ? `${fallbackPrefix} ${localRes.text}` : localRes.text;
         calls = localRes.functionCalls;
       }
 
@@ -625,122 +683,134 @@ export function LiveVoiceDrawer({
     [appendTranscript, scheduleLocalRecognitionRestart]
   );
 
-  const startLocalVoiceSession = useCallback(() => {
-    stopSession();
-    setErrorMsg(null);
-    readyRef.current = true;
-    recRestartAttemptsRef.current = 0;
-    recFatalErrorRef.current = false;
-    recLangFallbackUsedRef.current = false;
-    setStatus('live');
-    startWaveformLoop();
+  const startLocalVoiceSession = useCallback(
+    (useGeminiHttp = false) => {
+      stopSession();
+      setErrorMsg(null);
+      readyRef.current = true;
+      speechLoopActiveRef.current = true;
+      geminiHttpBridgeRef.current = useGeminiHttp;
+      setIsGeminiHttpMode(useGeminiHttp);
+      recRestartAttemptsRef.current = 0;
+      recFatalErrorRef.current = false;
+      recLangFallbackUsedRef.current = false;
+      setStatus('live');
+      startWaveformLoop();
 
-    const rec = createSpeechRecognitionInstance(
-      voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US'
-    );
-    if (!rec) {
-      setMicAvailable(false);
-      appendTranscript(
-        'system',
-        activeAiModeRef.current === 'ollama'
-          ? `Ollama Brain active (${aiSettingsRef.current?.ollamaModel || 'local'}) · Type commands below (browser voice input unavailable here).`
-          : 'Offline Local Voice ready (Zero API key) · Type any Tamil/English command below or test speaker replies.'
+      const rec = createSpeechRecognitionInstance(
+        voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US'
       );
-      return;
-    }
+      if (!rec) {
+        setMicAvailable(false);
+        appendTranscript(
+          'system',
+          useGeminiHttp
+            ? 'Gemini Live (HTTP Voice Mode) ready · Type commands below (browser mic input unavailable here).'
+            : activeAiModeRef.current === 'ollama'
+              ? `Ollama Brain active (${aiSettingsRef.current?.ollamaModel || 'local'}) · Type commands below (browser voice input unavailable here).`
+              : 'Offline Local Voice ready (Zero API key) · Type any Tamil/English command below or test speaker replies.'
+        );
+        return;
+      }
 
-    try {
-      rec.onresult = (ev) => {
-        if (mutedRef.current) return;
-        recRestartAttemptsRef.current = 0;
-        // Strict anti-echo guard: drop anything heard during SpeechSynthesis playback or cooldown window
-        if (
-          isLocalSpeakingRef.current ||
-          isSpeechSynthesisBusy() ||
-          Date.now() < speakCooldownUntilRef.current
-        ) {
-          return;
-        }
-        const last = ev.results[ev.results.length - 1];
-        const transcript = last && last.isFinal ? last[0]?.transcript?.trim() : '';
-        if (!transcript) return;
-        if (isLikelySpeechEcho(transcript, lastSpokenTextRef.current)) {
-          return;
-        }
-        void processLocalOrOllamaPrompt(transcript);
-      };
-      rec.onerror = (ev) => {
-        const code = (ev?.error || '').toLowerCase();
-        const isTa = voiceLanguageRef.current === 'ta';
+      try {
+        rec.onresult = (ev) => {
+          if (mutedRef.current) return;
+          recRestartAttemptsRef.current = 0;
+          // Strict anti-echo guard: drop anything heard during SpeechSynthesis playback or cooldown window
+          if (
+            isLocalSpeakingRef.current ||
+            isSpeechSynthesisBusy() ||
+            Date.now() < speakCooldownUntilRef.current
+          ) {
+            return;
+          }
+          const last = ev.results[ev.results.length - 1];
+          const transcript = last && last.isFinal ? last[0]?.transcript?.trim() : '';
+          if (!transcript) return;
+          if (isLikelySpeechEcho(transcript, lastSpokenTextRef.current)) {
+            return;
+          }
+          void processLocalOrOllamaPrompt(transcript);
+        };
+        rec.onerror = (ev) => {
+          const code = (ev?.error || '').toLowerCase();
+          const isTa = voiceLanguageRef.current === 'ta';
 
-        if (code === 'aborted' || code === 'no-speech') {
-          return;
-        }
-        if (code === 'language-not-supported' && !recLangFallbackUsedRef.current) {
-          recLangFallbackUsedRef.current = true;
-          rec.lang = 'en-US';
-          const fallbackNote = getSpeechErrorMessage(code, isTa);
-          if (fallbackNote) appendTranscript('system', fallbackNote);
-          scheduleLocalRecognitionRestart(300);
-          return;
-        }
-        if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
-          recFatalErrorRef.current = true;
-          setMicAvailable(false);
-          const msg = getSpeechErrorMessage(code, isTa);
-          if (msg) appendTranscript('system', msg);
-          return;
-        }
-        if (code === 'network') {
-          if (recRestartAttemptsRef.current >= 2) {
+          if (code === 'aborted' || code === 'no-speech') {
+            return;
+          }
+          if (code === 'language-not-supported' && !recLangFallbackUsedRef.current) {
+            recLangFallbackUsedRef.current = true;
+            rec.lang = 'en-US';
+            const fallbackNote = getSpeechErrorMessage(code, isTa);
+            if (fallbackNote) appendTranscript('system', fallbackNote);
+            scheduleLocalRecognitionRestart(300);
+            return;
+          }
+          if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
             recFatalErrorRef.current = true;
             setMicAvailable(false);
             const msg = getSpeechErrorMessage(code, isTa);
             if (msg) appendTranscript('system', msg);
+            return;
           }
-          return;
-        }
-        const msg = getSpeechErrorMessage(code, isTa);
-        if (msg && recRestartAttemptsRef.current >= 2) {
-          recFatalErrorRef.current = true;
-          setMicAvailable(false);
-          appendTranscript('system', msg);
-        }
-      };
-      rec.onend = () => {
-        if (
-          isVoiceActiveRef.current &&
-          activeAiModeRef.current !== 'gemini' &&
-          recognitionRef.current &&
-          !isLocalSpeakingRef.current &&
-          !mutedRef.current &&
-          !recFatalErrorRef.current
-        ) {
-          scheduleLocalRecognitionRestart(350);
-        }
-      };
-      rec.start();
-      recognitionRef.current = rec;
-      setMicAvailable(true);
-      appendTranscript(
-        'system',
-        activeAiModeRef.current === 'ollama'
-          ? `Ollama Local Brain (${aiSettingsRef.current?.ollamaModel || 'local'}) + Offline Voice active — zero API key required.`
-          : 'Offline Local Voice active (Zero API key) — speak or type in Tamil & English.'
-      );
-    } catch {
-      recFatalErrorRef.current = true;
-      setMicAvailable(false);
-      appendTranscript(
-        'system',
-        'Offline Local Voice ready in Chat + Local Speaker mode (zero API key required).'
-      );
-    }
-  }, [appendTranscript, processLocalOrOllamaPrompt, scheduleLocalRecognitionRestart, startWaveformLoop, stopSession]);
+          if (code === 'network') {
+            if (recRestartAttemptsRef.current >= 2) {
+              recFatalErrorRef.current = true;
+              setMicAvailable(false);
+              const msg = getSpeechErrorMessage(code, isTa);
+              if (msg) appendTranscript('system', msg);
+            }
+            return;
+          }
+          const msg = getSpeechErrorMessage(code, isTa);
+          if (msg && recRestartAttemptsRef.current >= 2) {
+            recFatalErrorRef.current = true;
+            setMicAvailable(false);
+            appendTranscript('system', msg);
+          }
+        };
+        rec.onend = () => {
+          if (
+            isVoiceActiveRef.current &&
+            speechLoopActiveRef.current &&
+            recognitionRef.current &&
+            !isLocalSpeakingRef.current &&
+            !mutedRef.current &&
+            !recFatalErrorRef.current
+          ) {
+            scheduleLocalRecognitionRestart(350);
+          }
+        };
+        rec.start();
+        recognitionRef.current = rec;
+        setMicAvailable(true);
+        appendTranscript(
+          'system',
+          useGeminiHttp
+            ? 'Gemini Live connected (Serverless Voice Mode — Tamil & English mic + spoken Gemini replies).'
+            : activeAiModeRef.current === 'ollama'
+              ? `Ollama Local Brain (${aiSettingsRef.current?.ollamaModel || 'local'}) + Offline Voice active — zero API key required.`
+              : 'Offline Local Voice active (Zero API key) — speak or type in Tamil & English.'
+        );
+      } catch {
+        recFatalErrorRef.current = true;
+        setMicAvailable(false);
+        appendTranscript(
+          'system',
+          useGeminiHttp
+            ? 'Gemini Live (Serverless Voice Mode) ready in Chat + Speaker mode.'
+            : 'Offline Local Voice ready in Chat + Local Speaker mode (zero API key required).'
+        );
+      }
+    },
+    [appendTranscript, processLocalOrOllamaPrompt, scheduleLocalRecognitionRestart, startWaveformLoop, stopSession]
+  );
 
   const startLiveSession = useCallback(async () => {
     if (activeAiModeRef.current === 'local_voice' || activeAiModeRef.current === 'ollama') {
-      startLocalVoiceSession();
+      startLocalVoiceSession(false);
       return;
     }
     stopSession();
@@ -748,15 +818,24 @@ export function LiveVoiceDrawer({
     setStatus('connecting');
     setMicAvailable(false);
 
-    // On static hosts like Vercel (no persistent Express WebSocket server), fall back automatically
-    // to Offline Local Voice so voice communication always works cleanly without errors.
+    // Check if persistent Express WebSocket server is reachable (AI Studio / local dev).
+    // On Vercel serverless deployments, automatically use live turn-by-turn Gemini HTTP
+    // (/api/ai/live-command + browser SpeechRecognition + echo-safe TTS), or Offline Local Voice
+    // if GEMINI_API_KEY is not configured yet.
     const backendOk = await checkBackendAvailable();
     if (!backendOk) {
-      startLocalVoiceSession();
-      appendTranscript(
-        'system',
-        'Static host detected (e.g. Vercel): switched automatically to Offline Local Voice (browser SpeechRecognition + local Tamil/English engine, zero API key).'
-      );
+      const geminiHttp = await checkGeminiHttpAvailable(true);
+      if (geminiHttp.reachable && geminiHttp.geminiConfigured) {
+        startLocalVoiceSession(true);
+      } else {
+        startLocalVoiceSession(false);
+        appendTranscript(
+          'system',
+          geminiHttp.reachable
+            ? 'Gemini API key is not set on this deployment yet (add GEMINI_API_KEY in Vercel Environment Variables and redeploy). Switched to Offline Local Voice for now.'
+            : 'Serverless API unavailable on this host — switched automatically to Offline Local Voice (Tamil/English mic + local engine).'
+        );
+      }
       return;
     }
 
@@ -878,11 +957,21 @@ export function LiveVoiceDrawer({
 
       ws.onerror = () => {
         if (!readyRef.current) {
-          startLocalVoiceSession();
-          appendTranscript(
-            'system',
-            'Gemini Live WebSocket unavailable — switched automatically to Offline Local Voice.'
-          );
+          void checkGeminiHttpAvailable(true).then((geminiHttp) => {
+            if (geminiHttp.reachable && geminiHttp.geminiConfigured) {
+              startLocalVoiceSession(true);
+              appendTranscript(
+                'system',
+                'WebSocket unavailable — switched automatically to Gemini Live (HTTP Voice Mode).'
+              );
+            } else {
+              startLocalVoiceSession(false);
+              appendTranscript(
+                'system',
+                'Gemini Live WebSocket unavailable — switched automatically to Offline Local Voice.'
+              );
+            }
+          });
           return;
         }
         setErrorMsg('Live audio stream interrupted — text commands still work below.');
@@ -948,7 +1037,11 @@ export function LiveVoiceDrawer({
       void outputCtxRef.current.resume().catch(() => {});
     }
 
-    if (activeAiModeRef.current === 'local_voice' || activeAiModeRef.current === 'ollama') {
+    if (
+      activeAiModeRef.current === 'local_voice' ||
+      activeAiModeRef.current === 'ollama' ||
+      geminiHttpBridgeRef.current
+    ) {
       setSendingText(true);
       setErrorMsg(null);
       setTextPrompt('');
@@ -969,7 +1062,7 @@ export function LiveVoiceDrawer({
       return;
     }
 
-    // Direct Gemini Interactions fallback if WebSocket Live audio channel isn't connected yet
+    // Safe Gemini Interactions HTTP call with clean offline fallback (never throws Unexpected end of JSON input)
     setSendingText(true);
     setErrorMsg(null);
     sealNextBubbleRef.current = { user: true, gemini: true };
@@ -977,7 +1070,12 @@ export function LiveVoiceDrawer({
     setTextPrompt('');
 
     try {
-      const resp = await fetch('/api/ai/live-command', {
+      const resp = await safeJsonFetch<{
+        ok?: boolean;
+        text?: string;
+        functionCalls?: Array<{ id?: string; name: string; args?: Record<string, unknown> }>;
+        error?: string;
+      }>('/api/ai/live-command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -989,19 +1087,29 @@ export function LiveVoiceDrawer({
           ),
         }),
       });
-      const data = (await resp.json()) as {
-        ok?: boolean;
-        text?: string;
-        functionCalls?: Array<{ id?: string; name: string; args?: Record<string, unknown> }>;
-        error?: string;
-      };
-      if (!resp.ok || data.error) {
-        setErrorMsg(data.error || 'Gemini Live request failed.');
-        return;
+
+      let replyText = '';
+      let calls: Array<{ name: string; args?: Record<string, unknown> }> = [];
+
+      if (resp.ok && resp.data && !resp.data.error) {
+        replyText = (resp.data.text || '').trim();
+        calls = resp.data.functionCalls ?? [];
+      } else {
+        // Fallback smoothly on 405/404/503/network/non-JSON responses instead of showing a JSON crash
+        const fallback = runLocalOfflineCommand(txt, projectRef.current, voiceLanguageRef.current);
+        const prefix =
+          resp.status === 503
+            ? '(Gemini key missing — offline reply)'
+            : '(Offline fallback)';
+        replyText = `${prefix} ${fallback.text}`;
+        calls = fallback.functionCalls;
+        if (resp.status !== 405 && resp.status !== 404 && resp.error) {
+          setErrorMsg(resp.error);
+        }
       }
 
       const summaries: string[] = [];
-      for (const call of data.functionCalls ?? []) {
+      for (const call of calls) {
         lastVoiceToolAtRef.current = Date.now();
         const res = executeToolRef.current(call.name, call.args ?? {});
         summaries.push(res.resultMessage);
@@ -1017,10 +1125,29 @@ export function LiveVoiceDrawer({
         ]);
       }
 
-      const replyText = [data.text, ...summaries].filter(Boolean).join(' · ');
-      if (replyText) {
-        sealNextBubbleRef.current.user = true;
-        appendTranscript('gemini', replyText);
+      const finalMsg = [replyText, ...summaries].filter(Boolean).join(' · ');
+      if (finalMsg) {
+        sealNextBubbleRef.current = { user: true, gemini: true };
+        appendTranscript('gemini', finalMsg);
+        if (!speakerMutedRef.current && (aiSettingsRef.current?.autoSpeakReplies ?? true)) {
+          lastSpokenTextRef.current = finalMsg;
+          isLocalSpeakingRef.current = true;
+          speakCooldownUntilRef.current = Date.now() + 2500;
+          speakLocally(finalMsg, {
+            voiceURI: aiSettingsRef.current?.localVoiceURI || undefined,
+            rate: aiSettingsRef.current?.localVoiceRate ?? 1,
+            lang: voiceLanguageRef.current,
+            onEnd: () => {
+              isLocalSpeakingRef.current = false;
+              speakCooldownUntilRef.current = Date.now() + 700;
+              scheduleLocalRecognitionRestart(750);
+            },
+            onError: () => {
+              isLocalSpeakingRef.current = false;
+              speakCooldownUntilRef.current = Date.now() + 500;
+            },
+          });
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reach Gemini Live endpoint.');
@@ -1060,7 +1187,9 @@ export function LiveVoiceDrawer({
               {activeAiMode === 'ollama'
                 ? `Ollama Voice (${aiSettings?.ollamaModel || 'local'})`
                 : activeAiMode === 'gemini'
-                  ? 'Gemini Live Voice Control'
+                  ? isGeminiHttpMode
+                    ? 'Gemini Live (Voice HTTP)'
+                    : 'Gemini Live Voice Control'
                   : 'Offline Local Voice (No API Key)'}
             </h3>
             <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
@@ -1150,7 +1279,7 @@ export function LiveVoiceDrawer({
             >
               {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
-            {activeAiMode === 'gemini' ? (
+            {activeAiMode === 'gemini' && !isGeminiHttpMode ? (
               <select
                 id="live-voice-preset-select"
                 name="liveVoicePreset"

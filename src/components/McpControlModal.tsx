@@ -16,6 +16,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { safeJsonFetch } from '../lib/backendStatus';
 import type { DatabaseProject } from '../types/schema';
 
 interface McpToolDef {
@@ -89,20 +90,19 @@ export function McpControlModal({
   const [newTransport, setNewTransport] = useState<'streamable-http' | 'stdio' | 'sse'>('streamable-http');
 
   const fetchServers = useCallback(async () => {
-    try {
-      const res = await fetch('/api/mcp/servers');
-      if (!res.ok) return;
-      const data = await res.json();
-      const list = (data.servers ?? []) as McpServerItem[];
-      setServers(list);
-      setLogs((data.logs ?? []) as McpLogItem[]);
-      if (Array.isArray(data.plugins)) {
-        setPlugins(data.plugins as StudioPluginItem[]);
-      }
-      setSelectedServerId((prev) => (list.some((s) => s.id === prev) ? prev : list[0]?.id ?? ''));
-    } catch {
-      // ignore transient fetch failure
+    const res = await safeJsonFetch<{
+      servers?: McpServerItem[];
+      logs?: McpLogItem[];
+      plugins?: StudioPluginItem[];
+    }>('/api/mcp/servers');
+    if (!res.ok || !res.data) return;
+    const list = res.data.servers ?? [];
+    setServers(list);
+    setLogs(res.data.logs ?? []);
+    if (Array.isArray(res.data.plugins)) {
+      setPlugins(res.data.plugins);
     }
+    setSelectedServerId((prev) => (list.some((s) => s.id === prev) ? prev : list[0]?.id ?? ''));
   }, []);
 
   useEffect(() => {
@@ -117,52 +117,54 @@ export function McpControlModal({
     permissionMode?: McpPermissionMode
   ) => {
     setErrorMsg(null);
-    const res = await fetch('/api/mcp/connect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serverId: srv.id, connect, permissionMode }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setServers(data.servers ?? []);
-      setLogs(data.logs ?? []);
+    const res = await safeJsonFetch<{ servers?: McpServerItem[]; logs?: McpLogItem[]; error?: string }>(
+      '/api/mcp/connect',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serverId: srv.id, connect, permissionMode }),
+      }
+    );
+    if (res.ok && res.data) {
+      setServers(res.data.servers ?? []);
+      setLogs(res.data.logs ?? []);
       onRecordActivity(`MCP ${srv.name}: ${connect ? 'connected' : 'disconnected'}`);
     } else {
-      setErrorMsg(data.error || 'Unable to update MCP connection.');
+      setErrorMsg(res.error || 'Unable to update MCP connection.');
     }
   };
 
   const handleGrantAllFullAccess = async () => {
     setErrorMsg(null);
-    try {
-      const res = await fetch('/api/mcp/grant-full-access', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        setServers(data.servers ?? []);
-        setLogs(data.logs ?? []);
-        onRecordActivity('Granted Full Read & Write App Access to all connected AI MCP bridges');
-      }
-    } catch {
-      setErrorMsg('Could not grant full MCP access.');
+    const res = await safeJsonFetch<{ servers?: McpServerItem[]; logs?: McpLogItem[] }>(
+      '/api/mcp/grant-full-access',
+      { method: 'POST' }
+    );
+    if (res.ok && res.data) {
+      setServers(res.data.servers ?? []);
+      setLogs(res.data.logs ?? []);
+      onRecordActivity('Granted Full Read & Write App Access to all connected AI MCP bridges');
+    } else {
+      setErrorMsg(res.error || 'Could not grant full MCP access.');
     }
   };
 
   const handleTogglePlugin = async (plugin: StudioPluginItem) => {
     setErrorMsg(null);
-    try {
-      const res = await fetch('/api/plugins/toggle', {
+    const res = await safeJsonFetch<{ plugins?: StudioPluginItem[]; logs?: McpLogItem[] }>(
+      '/api/plugins/toggle',
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pluginId: plugin.id, enabled: !plugin.enabled }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setPlugins(data.plugins ?? []);
-        setLogs(data.logs ?? []);
-        onRecordActivity(`Plugin "${plugin.name}" ${!plugin.enabled ? 'enabled' : 'disabled'}`);
       }
-    } catch {
-      setErrorMsg('Could not toggle studio plugin.');
+    );
+    if (res.ok && res.data) {
+      setPlugins(res.data.plugins ?? []);
+      setLogs(res.data.logs ?? []);
+      onRecordActivity(`Plugin "${plugin.name}" ${!plugin.enabled ? 'enabled' : 'disabled'}`);
+    } else {
+      setErrorMsg(res.error || 'Could not toggle studio plugin.');
     }
   };
 
@@ -182,27 +184,32 @@ export function McpControlModal({
       setPendingApproval({ serverId, toolName });
       return;
     }
-    const res = await fetch('/api/mcp/execute', {
+    const res = await safeJsonFetch<{
+      requiresApproval?: boolean;
+      error?: string;
+      output?: unknown;
+      logs?: McpLogItem[];
+      updatedProject?: DatabaseProject;
+    }>('/api/mcp/execute', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ serverId, toolName, approved, project }),
     });
-    const data = await res.json();
-    if (res.status === 409 && data.requiresApproval) {
+    if (res.status === 409 && res.data?.requiresApproval) {
       setPendingApproval({ serverId, toolName });
       return;
     }
-    if (!res.ok) {
-      setErrorMsg(data.error || 'Tool execution blocked.');
+    if (!res.ok || !res.data) {
+      setErrorMsg(res.error || 'Tool execution blocked.');
       void fetchServers();
       return;
     }
     setPendingApproval(null);
-    setToolOutput(JSON.stringify(data.output, null, 2));
-    setLogs(data.logs ?? []);
-    if (data.updatedProject && onProjectUpdated) {
+    setToolOutput(JSON.stringify(res.data.output, null, 2));
+    setLogs(res.data.logs ?? []);
+    if (res.data.updatedProject && onProjectUpdated) {
       onProjectUpdated(
-        data.updatedProject as DatabaseProject,
+        res.data.updatedProject,
         `MCP "${toolName}" updated active schema live`
       );
     } else {
@@ -214,26 +221,28 @@ export function McpControlModal({
     e.preventDefault();
     if (!newName.trim() || !newEndpoint.trim()) return;
     setErrorMsg(null);
-    const res = await fetch('/api/mcp/servers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: newName,
-        endpoint: newEndpoint,
-        transport: newTransport,
-        provider: 'Custom',
-        permissionMode: 'full_access',
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setServers(data.servers ?? []);
-      setLogs(data.logs ?? []);
+    const res = await safeJsonFetch<{ servers?: McpServerItem[]; logs?: McpLogItem[]; error?: string }>(
+      '/api/mcp/servers',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newName,
+          endpoint: newEndpoint,
+          transport: newTransport,
+          provider: 'Custom',
+          permissionMode: 'full_access',
+        }),
+      }
+    );
+    if (res.ok && res.data) {
+      setServers(res.data.servers ?? []);
+      setLogs(res.data.logs ?? []);
       setNewName('');
       setNewEndpoint('');
       onRecordActivity(`Added custom MCP server "${newName}" with Full Access`);
     } else {
-      setErrorMsg(data.error || 'Could not register MCP server.');
+      setErrorMsg(res.error || 'Could not register MCP server.');
     }
   };
 

@@ -26,7 +26,7 @@ import {
   speakLocally,
   type OllamaDetectionResult,
 } from '../engine/localOfflineAgent';
-import { checkBackendAvailable } from '../lib/backendStatus';
+import { checkGeminiHttpAvailable } from '../lib/backendStatus';
 import type { UserProfileData } from './UserProfileModal';
 
 export type AiEngineMode = 'local_voice' | 'ollama' | 'gemini';
@@ -148,28 +148,10 @@ export function AiModelSettingsModal({
     setSession(getActiveLocalSession());
     setAuthMessage(null);
 
-    // Check server Gemini status safely (never returns raw key, skips cleanly on static hosts like Vercel)
-    void checkBackendAvailable().then((hasBackend) => {
-      if (!hasBackend) {
-        setGeminiConfigured(false);
-        return;
-      }
-      fetch('/api/ai/status')
-        .then(async (r) => {
-          if (!r.ok) return null;
-          const ct = r.headers.get('content-type') || '';
-          if (!ct.includes('application/json')) return null;
-          return (await r.json()) as { geminiConfigured?: boolean; geminiModel?: string };
-        })
-        .then((d) => {
-          if (!d) {
-            setGeminiConfigured(false);
-            return;
-          }
-          setGeminiConfigured(Boolean(d.geminiConfigured));
-          if (d.geminiModel) setGeminiModelName(d.geminiModel);
-        })
-        .catch(() => setGeminiConfigured(false));
+    // Check server Gemini status safely (works on both Express & Vercel serverless, never exposes raw key)
+    void checkGeminiHttpAvailable(true).then((info) => {
+      setGeminiConfigured(info.geminiConfigured);
+      if (info.geminiModel) setGeminiModelName(info.geminiModel);
     });
 
     // Populate local OS speech synthesis voices (100% offline, zero API key)

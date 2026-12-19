@@ -16,6 +16,7 @@ import {
   buildDefaultMysqlObjects,
   generateMysqlUserGrantsSql,
 } from '../engine/mysqlServer';
+import { safeJsonFetch } from '../lib/backendStatus';
 import {
   DatabaseProject,
   LiveActivityEvent,
@@ -104,7 +105,7 @@ export function MysqlServerModal({
     setRunning(true);
     setError(null);
     try {
-      const res = await fetch('/api/sql/execute', {
+      const res = await safeJsonFetch<SqlExecutionResult & { error?: string }>('/api/sql/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -112,13 +113,12 @@ export function MysqlServerModal({
           query: cleanLines,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'MySQL query failed.');
+      if (!res.ok || !res.data) {
+        setError(res.error || 'MySQL query failed.');
         setResult(null);
       } else {
-        setResult(data as SqlExecutionResult);
-        onRecordQueryEvent(cleanLines, data.message || `Executed on MySQL 8.4 (${data.rowCount} rows)`);
+        setResult(res.data);
+        onRecordQueryEvent(cleanLines, res.data.message || `Executed on MySQL 8.4 (${res.data.rowCount} rows)`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error.');

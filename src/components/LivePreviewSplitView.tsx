@@ -41,7 +41,7 @@ import {
   type PreviewPageDef,
 } from '../engine/livePreviewBuilder';
 import { detectUiComponents } from '../engine/previewBundler';
-import { checkBackendAvailable } from '../lib/backendStatus';
+import { checkBackendAvailable, safeJsonFetch } from '../lib/backendStatus';
 import type { AnalyzedSourceFile } from '../engine/projectAuditor';
 import { TABLE_COLOR_PRESETS } from '../engine/schemaPresets';
 import type { VoicePreviewAnchorInfo } from '../engine/voiceActions';
@@ -433,24 +433,26 @@ export function LivePreviewSplitView({
         return Promise.all(
           Array.from(entryMap.entries()).map(async ([entry, samplePage]) => {
             try {
-              const resp = await fetch('/api/preview/bundle', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  entryPath: entry,
-                  initialRoute: samplePage.route,
-                  files: bundleFiles,
-                  code: samplePage.code,
-                  filePath: entry,
-                }),
-              });
-              const data = await resp.json();
-              if (data.ok && typeof data.js === 'string') {
+              const resp = await safeJsonFetch<{ ok?: boolean; js?: string; css?: string; error?: string }>(
+                '/api/preview/bundle',
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    entryPath: entry,
+                    initialRoute: samplePage.route,
+                    files: bundleFiles,
+                    code: samplePage.code,
+                    filePath: entry,
+                  }),
+                }
+              );
+              if (resp.ok && resp.data?.ok && typeof resp.data.js === 'string') {
                 return [
                   entry,
                   {
-                    js: data.js,
-                    css: typeof data.css === 'string' ? data.css : '',
+                    js: resp.data.js,
+                    css: typeof resp.data.css === 'string' ? resp.data.css : '',
                     error: null,
                   } satisfies CompiledBundleEntry,
                 ] as const;
@@ -460,7 +462,7 @@ export function LivePreviewSplitView({
                 {
                   js: null,
                   css: '',
-                  error: data.error || 'Could not compile React preview.',
+                  error: resp.error || resp.data?.error || 'Could not compile React preview.',
                 } satisfies CompiledBundleEntry,
               ] as const;
             } catch {

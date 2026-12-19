@@ -18,7 +18,7 @@ import {
   stopLocalSpeech,
 } from '../engine/localOfflineAgent';
 import { buildVoiceSystemInstruction, type VoiceLanguageCode, type VoicePreviewContext } from '../engine/voiceActions';
-import { checkBackendAvailable } from '../lib/backendStatus';
+import { checkGeminiHttpAvailable, safeJsonFetch } from '../lib/backendStatus';
 
 interface ChatBubble {
   id: string;
@@ -113,11 +113,16 @@ export function QuickTextChatPopup({
         }
       } else if (activeMode === 'gemini') {
         try {
-          const backendOk = await checkBackendAvailable();
-          if (!backendOk) {
-            throw new Error('Static host — running locally');
+          const statusInfo = await checkGeminiHttpAvailable();
+          if (!statusInfo.reachable || !statusInfo.geminiConfigured) {
+            throw new Error('Gemini API unavailable on this host');
           }
-          const resp = await fetch('/api/ai/live-command', {
+          const resp = await safeJsonFetch<{
+            ok?: boolean;
+            text?: string;
+            functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
+            error?: string;
+          }>('/api/ai/live-command', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -125,16 +130,11 @@ export function QuickTextChatPopup({
               systemInstruction: buildVoiceSystemInstruction(project, voiceLanguage, previewContext),
             }),
           });
-          const data = (await resp.json()) as {
-            text?: string;
-            functionCalls?: Array<{ name: string; args?: Record<string, unknown> }>;
-            error?: string;
-          };
-          if (!resp.ok || data.error) {
-            throw new Error(data.error || 'Gemini unavailable');
+          if (!resp.ok || !resp.data || resp.data.error) {
+            throw new Error(resp.error || resp.data?.error || 'Gemini unavailable');
           }
-          replyText = data.text || '';
-          for (const fc of data.functionCalls ?? []) {
+          replyText = resp.data.text || '';
+          for (const fc of resp.data.functionCalls ?? []) {
             calls.push({ name: fc.name, args: fc.args ?? {} });
           }
           engineUsed = 'gemini';

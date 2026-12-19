@@ -18,6 +18,7 @@ import {
   generateSelectJoinSql,
   generateUpdateDeleteSql,
 } from '../engine/sqlGenerator';
+import { safeJsonFetch } from '../lib/backendStatus';
 import {
   CodeFormat,
   DatabaseProject,
@@ -127,7 +128,7 @@ export function CodeConverterPanel({
     setRunning(true);
     setQueryResult(null);
     try {
-      const res = await fetch('/api/sql/execute', {
+      const res = await safeJsonFetch<SqlExecutionResult>('/api/sql/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -135,8 +136,17 @@ export function CodeConverterPanel({
           query: effectiveQuery,
         }),
       });
-      const data: SqlExecutionResult = await res.json();
-      setQueryResult(data);
+      if (!res.ok || !res.data) {
+        setQueryResult({
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          executionTimeMs: 0,
+          error: res.error || 'SQL execution endpoint is unavailable on this host.',
+        });
+      } else {
+        setQueryResult(res.data);
+      }
     } catch (err) {
       setQueryResult({
         columns: [],

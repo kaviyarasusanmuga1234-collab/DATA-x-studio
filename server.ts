@@ -130,7 +130,7 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, runtime: 'express', websocketLive: true, geminiHttp: true });
   });
 
   app.get('/api/projects', (_req, res) => {
@@ -2068,29 +2068,43 @@ ${extra}
     const systemInstruction =
       typeof req.body?.systemInstruction === 'string' ? req.body.systemInstruction : undefined;
     if (!prompt) {
-      res.status(400).json({ error: 'Prompt is required.' });
+      res.status(400).json({ ok: false, error: 'Prompt is required.' });
       return;
     }
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
+        ok: false,
         error: 'Gemini API key is not configured in Settings > Secrets.',
       });
       return;
     }
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: prompt,
-        store: false,
-        ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-        tools: VOICE_TOOL_SPECS.map((tool) => ({
-          type: 'function' as const,
-          name: tool.name,
-          description: tool.description,
-          parameters: toInteractionsJsonSchema(tool.parameters),
-        })),
-      });
+      const runModel = async (model: string) =>
+        ai.interactions.create({
+          model,
+          input: prompt,
+          store: false,
+          ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
+          tools: VOICE_TOOL_SPECS.map((tool) => ({
+            type: 'function' as const,
+            name: tool.name,
+            description: tool.description,
+            parameters: toInteractionsJsonSchema(tool.parameters),
+          })),
+        });
+
+      let modelUsed = 'gemini-4-hydrogen';
+      let interaction;
+      try {
+        interaction = await runModel(modelUsed);
+      } catch (primaryErr) {
+        const msg = primaryErr instanceof Error ? primaryErr.message : '';
+        const isTransient = /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(msg);
+        if (!isTransient) throw primaryErr;
+        modelUsed = 'gemini-3.5-flash-lite';
+        interaction = await runModel(modelUsed);
+      }
 
       const functionCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
       for (const step of interaction.steps ?? []) {
@@ -2107,10 +2121,13 @@ ${extra}
         ok: true,
         text: (interaction.output_text ?? '').trim(),
         functionCalls,
+        engine: 'gemini',
+        modelUsed,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gemini live command failed.';
-      res.status(500).json({ error: message });
+      const isTransient = /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(message);
+      res.status(isTransient ? 503 : 500).json({ ok: false, error: message });
     }
   });
 
@@ -2118,10 +2135,12 @@ ${extra}
   app.get('/api/ai/status', (_req, res) => {
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0);
     res.json({
+      ok: true,
       geminiConfigured,
       geminiModel: 'gemini-4-hydrogen',
       offlineVoiceSupported: true,
       defaultOllamaUrl: 'http://127.0.0.1:11434',
+      runtime: 'express',
     });
   });
 

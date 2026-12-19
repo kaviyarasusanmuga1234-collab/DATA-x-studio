@@ -1,6 +1,6 @@
 import type { DatabaseProject } from '../types/schema';
 import type { VoiceLanguageCode } from './voiceActions';
-import { checkBackendAvailable } from '../lib/backendStatus';
+import { checkBackendAvailable, safeJsonFetch } from '../lib/backendStatus';
 
 export interface LocalActionCall {
   name: string;
@@ -153,7 +153,12 @@ export async function sendPromptToOllama(params: {
   };
 
   if (params.source !== 'browser') {
-    const resp = await fetch('/api/ollama/chat', {
+    const res = await safeJsonFetch<{
+      ok?: boolean;
+      text?: string;
+      functionCalls?: LocalActionCall[];
+      error?: string;
+    }>('/api/ollama/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -163,16 +168,10 @@ export async function sendPromptToOllama(params: {
         systemInstruction: params.systemInstruction,
       }),
     });
-    const data = (await resp.json()) as {
-      ok?: boolean;
-      text?: string;
-      functionCalls?: LocalActionCall[];
-      error?: string;
-    };
-    if (resp.ok && !data.error) {
+    if (res.ok && res.data && !res.data.error) {
       return {
-        text: data.text || 'Done.',
-        functionCalls: data.functionCalls ?? [],
+        text: res.data.text || 'Done.',
+        functionCalls: res.data.functionCalls ?? [],
         engine: 'ollama',
       };
     }

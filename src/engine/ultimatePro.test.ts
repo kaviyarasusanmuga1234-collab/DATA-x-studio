@@ -18,9 +18,15 @@ import {
   sanitizeAvatarUrl,
 } from './imageResolver';
 import {
+  checkBackendAvailable,
+  checkGeminiHttpAvailable,
   isStaticHostingHostname,
   resetBackendCheckCacheForTests,
+  safeJsonFetch,
 } from '../lib/backendStatus';
+import healthHandler from '../../api/health';
+import aiStatusHandler from '../../api/ai/status';
+import liveCommandHandler from '../../api/ai/live-command';
 import { convertProjectToFormat } from './codeConverter';
 import { buildVisualDataFlow } from './dataFlowBuilder';
 import {
@@ -1142,6 +1148,142 @@ test('SpeechSynthesis chunking, safe busy checks, and Web Speech error recovery 
   assert.ok(getSpeechErrorMessage('not-allowed', false)?.includes('permission denied'));
   assert.ok(getSpeechErrorMessage('network', false)?.includes('Chat + Local Speaker'));
   assert.ok(getSpeechErrorMessage('language-not-supported', true)?.includes('en-US'));
+});
+
+test('safeJsonFetch prevents Unexpected end of JSON input on 405 empty bodies, HTML fallbacks, and network errors', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. Simulated Vercel static 405 with empty body (exact bug reported by user)
+    globalThis.fetch = async () =>
+      new Response('', { status: 405, headers: { 'content-type': 'text/plain' } });
+    const r405 = await safeJsonFetch('/api/ai/live-command', { method: 'POST' });
+    assert.equal(r405.ok, false);
+    assert.equal(r405.status, 405);
+    assert.equal(r405.isJson, false);
+    assert.ok(r405.error?.includes('405'));
+
+    // 2. Simulated SPA HTML fallback (200 OK with index.html)
+    globalThis.fetch = async () =>
+      new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    const rHtml = await safeJsonFetch('/api/ai/status');
+    assert.equal(rHtml.ok, false);
+    assert.equal(rHtml.isJson, false);
+    assert.equal(rHtml.data, null);
+
+    // 3. Valid JSON response
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ ok: true, text: 'Vanakkam!' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    const rOk = await safeJsonFetch<{ ok: boolean; text: string }>('/api/ai/live-command', {
+      method: 'POST',
+    });
+    assert.equal(rOk.ok, true);
+    assert.equal(rOk.isJson, true);
+    assert.equal(rOk.data?.text, 'Vanakkam!');
+
+    // 4. Network throw
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const rErr = await safeJsonFetch('/api/ai/live-command', { method: 'POST' });
+    assert.equal(rErr.ok, false);
+    assert.equal(rErr.status, 0);
+    assert.ok(rErr.error?.includes('Failed to fetch'));
+
+    // 5. Vercel serverless /api/health marks WebSocket backend unavailable while /api/ai/status stays reachable!
+    resetBackendCheckCacheForTests();
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/api/health')) {
+        return new Response(
+          JSON.stringify({ ok: true, runtime: 'vercel-serverless', websocketLive: false, geminiHttp: true }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          geminiConfigured: true,
+          geminiModel: 'gemini-4-hydrogen',
+          runtime: 'vercel-serverless',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+    assert.equal(await checkBackendAvailable(), false);
+    const geminiStatus = await checkGeminiHttpAvailable(true);
+    assert.equal(geminiStatus.reachable, true);
+    assert.equal(geminiStatus.geminiConfigured, true);
+    assert.equal(geminiStatus.runtime, 'vercel-serverless');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetBackendCheckCacheForTests();
+  }
+});
+
+test('Vercel serverless API handlers (/api/health, /api/ai/status, /api/ai/live-command) return valid JSON', async () => {
+  const invoke = async (
+    handler: (
+      req: { method?: string; body?: unknown },
+      res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (b?: string) => void }
+    ) => void | Promise<void>,
+    req: { method?: string; body?: unknown }
+  ) => {
+    const headers: Record<string, string> = {};
+    let body = '';
+    const res = {
+      statusCode: 200,
+      setHeader: (k: string, v: string) => {
+        headers[k.toLowerCase()] = v;
+      },
+      end: (b?: string) => {
+        body = b || '';
+      },
+    };
+    await handler(req, res);
+    return { status: res.statusCode, headers, json: body ? JSON.parse(body) : null };
+  };
+
+  const hGet = await invoke(healthHandler, { method: 'GET' });
+  assert.equal(hGet.status, 200);
+  assert.equal(hGet.json?.ok, true);
+  assert.equal(hGet.json?.runtime, 'vercel-serverless');
+  assert.equal(hGet.json?.websocketLive, false);
+
+  const hPost = await invoke(healthHandler, { method: 'POST' });
+  assert.equal(hPost.status, 405);
+  assert.equal(hPost.json?.ok, false);
+
+  const prevKey = process.env.GEMINI_API_KEY;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    const sRes = await invoke(aiStatusHandler, { method: 'GET' });
+    assert.equal(sRes.status, 200);
+    assert.equal(sRes.json?.ok, true);
+    assert.equal(sRes.json?.geminiConfigured, false);
+    assert.equal(sRes.json?.geminiModel, 'gemini-4-hydrogen');
+
+    const lcGet = await invoke(liveCommandHandler, { method: 'GET' });
+    assert.equal(lcGet.status, 405);
+    assert.equal(lcGet.json?.ok, false);
+
+    const lcEmpty = await invoke(liveCommandHandler, { method: 'POST', body: { prompt: '   ' } });
+    assert.equal(lcEmpty.status, 400);
+    assert.equal(lcEmpty.json?.ok, false);
+
+    const lcNoKey = await invoke(liveCommandHandler, { method: 'POST', body: { prompt: 'Create table Orders' } });
+    assert.equal(lcNoKey.status, 503);
+    assert.equal(lcNoKey.json?.ok, false);
+    assert.ok(String(lcNoKey.json?.error || '').includes('GEMINI_API_KEY'));
+  } finally {
+    if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    else delete process.env.GEMINI_API_KEY;
+  }
 });
 
 

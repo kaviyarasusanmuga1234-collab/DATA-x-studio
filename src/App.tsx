@@ -97,7 +97,7 @@ import { TimeMachineDiffModal } from './components/TimeMachineDiffModal';
 import { UserProfileModal, type UserProfileData } from './components/UserProfileModal';
 import { CanvasZoomCommand, WorkspaceCanvas } from './components/WorkspaceCanvas';
 import { normalizeAssetPath, sanitizeAvatarUrl } from './engine/imageResolver';
-import { checkBackendAvailable } from './lib/backendStatus';
+import { checkBackendAvailable, safeJsonFetch } from './lib/backendStatus';
 import { buildConnectedProjectZipBlob, triggerZipBlobDownload } from './engine/projectZipExporter';
 import { hardenDatabaseProject, runUnifiedFixAndHarden } from './engine/securityPentester';
 import {
@@ -693,21 +693,17 @@ export default function App() {
     if (hasLocal) return;
     void checkBackendAvailable().then((hasBackend) => {
       if (!hasBackend) return;
-      fetch('/api/projects')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.projects && Array.isArray(data.projects) && data.projects.length > 0) {
-            const first = data.projects[0];
-            setProjects(data.projects);
-            setActiveProjectId(first.id);
-            setOpenTabIds((prev) => (prev.includes(first.id) ? prev : [first.id]));
-            setSelectedTableIds(first.tables?.[0]?.id ? [first.tables[0].id] : []);
-            setSelectedColumnId(first.tables?.[0]?.columns?.[0]?.id ?? null);
-          }
-        })
-        .catch(() => {
-          // Offline / fallback keeps default project
-        });
+      void safeJsonFetch<{ projects?: DatabaseProject[] }>('/api/projects').then((res) => {
+        const projectsList = res.data?.projects;
+        if (res.ok && Array.isArray(projectsList) && projectsList.length > 0) {
+          const first = projectsList[0];
+          setProjects(projectsList);
+          setActiveProjectId(first.id);
+          setOpenTabIds((prev) => (prev.includes(first.id) ? prev : [first.id]));
+          setSelectedTableIds(first.tables?.[0]?.id ? [first.tables[0].id] : []);
+          setSelectedColumnId(first.tables?.[0]?.columns?.[0]?.id ?? null);
+        }
+      });
     });
   }, []);
 
@@ -877,10 +873,9 @@ export default function App() {
       try {
         const hasBackend = await checkBackendAvailable();
         if (!hasBackend || cancelled) return;
-        const res = await fetch('/api/projects');
-        if (!res.ok || cancelled) return;
-        const data = await res.json();
-        const serverProj = (data?.projects as DatabaseProject[] | undefined)?.find(
+        const res = await safeJsonFetch<{ projects?: DatabaseProject[] }>('/api/projects');
+        if (!res.ok || !res.data || cancelled) return;
+        const serverProj = res.data.projects?.find(
           (p) => p.id === activeProject.id
         );
         if (!serverProj || cancelled) return;
@@ -3102,17 +3097,16 @@ export default function App() {
   useEffect(() => {
     void checkBackendAvailable().then((hasBackend) => {
       if (!hasBackend) return;
-      fetch(`/api/snapshots/${encodeURIComponent(activeProject.id)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (Array.isArray(data?.snapshots) && data.snapshots.length > 0) {
-            setSnapshotsByProject((prev) => ({
-              ...prev,
-              [activeProject.id]: data.snapshots as SchemaSnapshot[],
-            }));
-          }
-        })
-        .catch(() => {});
+      void safeJsonFetch<{ snapshots?: SchemaSnapshot[] }>(
+        `/api/snapshots/${encodeURIComponent(activeProject.id)}`
+      ).then((res) => {
+        if (res.ok && Array.isArray(res.data?.snapshots) && res.data.snapshots.length > 0) {
+          setSnapshotsByProject((prev) => ({
+            ...prev,
+            [activeProject.id]: res.data!.snapshots!,
+          }));
+        }
+      });
     });
   }, [activeProject.id]);
 

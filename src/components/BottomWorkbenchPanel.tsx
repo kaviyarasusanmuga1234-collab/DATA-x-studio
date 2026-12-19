@@ -8,6 +8,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { GripHorizontal } from 'lucide-react';
+import { safeJsonFetch } from '../lib/backendStatus';
 import type {
   DatabaseProject,
   LiveActivityEvent,
@@ -76,12 +77,18 @@ export function BottomWorkbenchPanel({
     if (!quickSql.trim()) return;
     setRunning(true);
     try {
-      const res = await fetch('/api/sql/execute', {
+      const res = await safeJsonFetch<SqlExecutionResult>('/api/sql/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project, query: quickSql }),
       });
-      const data = (await res.json()) as SqlExecutionResult;
+      const data: SqlExecutionResult = res.data ?? {
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        executionTimeMs: 0,
+        error: res.error || 'SQL execution endpoint is unavailable on this host.',
+      };
       setLastResult(data);
       setSqlHistory((prev) => [
         {
