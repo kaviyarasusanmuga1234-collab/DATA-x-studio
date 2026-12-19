@@ -148,8 +148,8 @@ export function AiModelSettingsModal({
     setSession(getActiveLocalSession());
     setAuthMessage(null);
 
-    // Check server Gemini status safely (works on both Express & Vercel serverless, never exposes raw key)
-    void checkGeminiHttpAvailable(true).then((info) => {
+    // Check server Gemini status safely (cached per session to avoid duplicate Vercel invocations)
+    void checkGeminiHttpAvailable(false).then((info) => {
       setGeminiConfigured(info.geminiConfigured);
       if (info.geminiModel) setGeminiModelName(info.geminiModel);
     });

@@ -59,9 +59,11 @@ interface LiveVoiceDrawerProps {
   isPopupOpen: boolean;
   project: DatabaseProject;
   aiSettings?: AiEngineSettings;
+  serverGeminiReady?: boolean;
   previewContext?: VoicePreviewContext;
   voiceLanguage?: VoiceLanguageCode;
   onVoiceLanguageChange?: (lang: VoiceLanguageCode) => void;
+  onSwitchAiMode?: (mode: 'gemini' | 'local_voice' | 'ollama') => void;
   onClosePopup: () => void;
   onStatusChange?: (status: LiveVoiceStatus) => void;
   onExecuteVoiceTool: (
@@ -115,9 +117,11 @@ export function LiveVoiceDrawer({
   isPopupOpen,
   project,
   aiSettings,
+  serverGeminiReady = false,
   previewContext,
   voiceLanguage = 'auto',
   onVoiceLanguageChange,
+  onSwitchAiMode,
   onClosePopup,
   onStatusChange,
   onExecuteVoiceTool,
@@ -144,8 +148,13 @@ export function LiveVoiceDrawer({
   const recFatalErrorRef = useRef(false);
   const recLangFallbackUsedRef = useRef(false);
   const [isGeminiHttpMode, setIsGeminiHttpMode] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [geminiMissingKey, setGeminiMissingKey] = useState(false);
   const geminiHttpBridgeRef = useRef(false);
   const speechLoopActiveRef = useRef(false);
+  const greetedSessionRef = useRef(false);
   const aiSettingsRef = useRef(aiSettings);
   aiSettingsRef.current = aiSettings;
   const activeAiModeRef = useRef(activeAiMode);
@@ -303,7 +312,11 @@ export function LiveVoiceDrawer({
     readyRef.current = false;
     geminiHttpBridgeRef.current = false;
     speechLoopActiveRef.current = false;
+    greetedSessionRef.current = false;
     setIsGeminiHttpMode(false);
+    setInterimTranscript('');
+    setIsThinking(false);
+    setIsSpeaking(false);
     lastContextSentRef.current = '';
     sealNextBubbleRef.current = { user: true, gemini: true };
     if (rafRef.current) {
@@ -491,46 +504,93 @@ export function LiveVoiceDrawer({
     }
   }, []);
 
-  const scheduleLocalRecognitionRestart = useCallback((delayMs = 700) => {
-    if (localRestartTimerRef.current !== null) {
-      clearTimeout(localRestartTimerRef.current);
-      localRestartTimerRef.current = null;
-    }
-    if (recFatalErrorRef.current || recRestartAttemptsRef.current >= 3) {
-      return;
-    }
-    const backoff = Math.min(2400, delayMs + recRestartAttemptsRef.current * 450);
-    localRestartTimerRef.current = setTimeout(() => {
-      localRestartTimerRef.current = null;
-      if (
-        !isVoiceActiveRef.current ||
-        !speechLoopActiveRef.current ||
-        mutedRef.current ||
-        isLocalSpeakingRef.current ||
-        recFatalErrorRef.current
-      ) {
+  const getSpeechRecognitionLocale = useCallback((langCode: VoiceLanguageCode): 'ta-IN' | 'en-IN' | 'en-US' => {
+    if (recLangFallbackUsedRef.current) return 'en-US';
+    if (langCode === 'ta') return 'ta-IN';
+    if (langCode === 'en') return 'en-US';
+    return 'en-IN';
+  }, []);
+
+  const attachWaveformOnlyMic = useCallback(async () => {
+    if (analyserRef.current) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      if (!isVoiceActiveRef.current || !speechLoopActiveRef.current) {
+        for (const t of stream.getTracks()) t.stop();
         return;
       }
-      const rec = recognitionRef.current;
-      if (!rec) return;
-      rec.lang = recLangFallbackUsedRef.current
-        ? 'en-US'
-        : voiceLanguageRef.current === 'ta'
-          ? 'ta-IN'
-          : 'en-US';
-      try {
-        recRestartAttemptsRef.current += 1;
-        rec.start();
-      } catch {
-        // ignore already-started race or transient browser restriction
+      streamRef.current = stream;
+      const inputCtx = new AudioContext();
+      if (inputCtx.state === 'suspended') {
+        await inputCtx.resume().catch(() => {});
       }
-    }, backoff);
+      inputCtxRef.current = inputCtx;
+      const src = inputCtx.createMediaStreamSource(stream);
+      const analyser = inputCtx.createAnalyser();
+      analyser.fftSize = 64;
+      src.connect(analyser);
+      analyserRef.current = analyser;
+    } catch {
+      // SpeechRecognition may still work independently; ignore waveform-only capture errors
+    }
   }, []);
+
+  const scheduleLocalRecognitionRestart = useCallback(
+    (delayMs = 550, options?: { isNormalRestart?: boolean }) => {
+      if (localRestartTimerRef.current !== null) {
+        clearTimeout(localRestartTimerRef.current);
+        localRestartTimerRef.current = null;
+      }
+      const isNormal = Boolean(options?.isNormalRestart);
+      if (recFatalErrorRef.current) return;
+      if (!isNormal && recRestartAttemptsRef.current >= 4) {
+        return;
+      }
+      const backoff = isNormal
+        ? Math.max(250, delayMs)
+        : Math.min(2400, delayMs + recRestartAttemptsRef.current * 450);
+      localRestartTimerRef.current = setTimeout(() => {
+        localRestartTimerRef.current = null;
+        if (
+          !isVoiceActiveRef.current ||
+          !speechLoopActiveRef.current ||
+          mutedRef.current ||
+          isLocalSpeakingRef.current ||
+          recFatalErrorRef.current
+        ) {
+          return;
+        }
+        const rec = recognitionRef.current;
+        if (!rec) return;
+        rec.lang = getSpeechRecognitionLocale(voiceLanguageRef.current);
+        try {
+          if (!isNormal) {
+            recRestartAttemptsRef.current += 1;
+          } else {
+            recRestartAttemptsRef.current = 0;
+          }
+          rec.start();
+        } catch {
+          // ignore already-started race or transient browser restriction
+        }
+      }, backoff);
+    },
+    [getSpeechRecognitionLocale]
+  );
 
   const processLocalOrOllamaPrompt = useCallback(
     async (rawText: string) => {
       const txt = rawText.trim();
       if (!txt) return;
+      setInterimTranscript('');
       sealNextBubbleRef.current = { user: true, gemini: true };
       appendTranscript('user', txt);
 
@@ -540,7 +600,7 @@ export function LiveVoiceDrawer({
       if (detectedLang && detectedLang !== voiceLanguageRef.current) {
         voiceLanguageRef.current = detectedLang;
         if (recognitionRef.current) {
-          recognitionRef.current.lang = detectedLang === 'ta' ? 'ta-IN' : 'en-US';
+          recognitionRef.current.lang = getSpeechRecognitionLocale(detectedLang);
         }
         onVoiceLanguageChangeRef.current?.(detectedLang);
       }
@@ -553,6 +613,7 @@ export function LiveVoiceDrawer({
       let fallbackPrefix = '';
 
       if (geminiHttpBridgeRef.current && modeNow === 'gemini') {
+        setIsThinking(true);
         const res = await safeJsonFetch<{
           ok?: boolean;
           text?: string;
@@ -570,6 +631,7 @@ export function LiveVoiceDrawer({
             ),
           }),
         });
+        setIsThinking(false);
         if (res.ok && res.data && !res.data.error) {
           replyText = (res.data.text || '').trim();
           calls = (res.data.functionCalls ?? []).map((fc) => ({
@@ -577,25 +639,26 @@ export function LiveVoiceDrawer({
             args: fc.args ?? {},
           }));
           setErrorMsg(null);
+          setGeminiMissingKey(false);
         } else {
           // Never throw JSON parse errors on 405/404/503/empty body; fall back cleanly to offline voice
           shouldFallbackOffline = true;
           const isTa = voiceLanguageRef.current === 'ta';
           if (res.status === 503) {
+            setGeminiMissingKey(true);
             fallbackPrefix = isTa
-              ? '(Gemini API Key இல்லை — ஆஃப்லைன் பதில்)'
-              : '(Gemini key not set — offline reply)';
+              ? '(Gemini தற்காலிகமாக கிடைக்கவில்லை — ஆஃப்லைன் பதில்)'
+              : '(Gemini busy/unconfigured — offline reply)';
           } else {
-            fallbackPrefix = isTa
-              ? '(ஆஃப்லைன் பதில்)'
-              : '(Offline fallback)';
+            fallbackPrefix = isTa ? '(ஆஃப்லைன் பதில்)' : '(Offline fallback)';
           }
-          if (res.status === 405 || res.status === 404 || res.status === 503) {
+          if (res.status === 405 || res.status === 404) {
             geminiHttpBridgeRef.current = false;
             setIsGeminiHttpMode(false);
           }
         }
       } else if (modeNow === 'ollama') {
+        setIsThinking(true);
         try {
           const ollamaRes = await sendPromptToOllama({
             url: cfg?.ollamaUrl || 'http://127.0.0.1:11434',
@@ -613,6 +676,8 @@ export function LiveVoiceDrawer({
         } catch {
           shouldFallbackOffline = true;
           fallbackPrefix = '(Ollama offline — ran locally)';
+        } finally {
+          setIsThinking(false);
         }
       } else {
         shouldFallbackOffline = true;
@@ -649,6 +714,7 @@ export function LiveVoiceDrawer({
         // Pause SpeechRecognition before speaking so mic never transcribes the assistant's own audio
         lastSpokenTextRef.current = finalMsg;
         isLocalSpeakingRef.current = true;
+        setIsSpeaking(true);
         speakCooldownUntilRef.current = Date.now() + 2500;
         if (recognitionRef.current) {
           try {
@@ -667,49 +733,95 @@ export function LiveVoiceDrawer({
           lang: voiceLanguageRef.current,
           onStart: () => {
             isLocalSpeakingRef.current = true;
+            setIsSpeaking(true);
           },
           onEnd: () => {
             isLocalSpeakingRef.current = false;
-            speakCooldownUntilRef.current = Date.now() + 700;
-            scheduleLocalRecognitionRestart(750);
+            setIsSpeaking(false);
+            speakCooldownUntilRef.current = Date.now() + 600;
+            scheduleLocalRecognitionRestart(450, { isNormalRestart: true });
           },
           onError: () => {
             isLocalSpeakingRef.current = false;
-            speakCooldownUntilRef.current = Date.now() + 500;
+            setIsSpeaking(false);
+            speakCooldownUntilRef.current = Date.now() + 450;
+            scheduleLocalRecognitionRestart(500, { isNormalRestart: true });
           },
         });
       }
     },
-    [appendTranscript, scheduleLocalRecognitionRestart]
+    [appendTranscript, getSpeechRecognitionLocale, scheduleLocalRecognitionRestart]
   );
 
   const startLocalVoiceSession = useCallback(
     (useGeminiHttp = false) => {
       stopSession();
       setErrorMsg(null);
+      setInterimTranscript('');
       readyRef.current = true;
       speechLoopActiveRef.current = true;
       geminiHttpBridgeRef.current = useGeminiHttp;
       setIsGeminiHttpMode(useGeminiHttp);
+      if (useGeminiHttp) {
+        setGeminiMissingKey(false);
+      }
       recRestartAttemptsRef.current = 0;
       recFatalErrorRef.current = false;
       recLangFallbackUsedRef.current = false;
       setStatus('live');
       startWaveformLoop();
+      void attachWaveformOnlyMic();
+
+      const speakInitialGreeting = () => {
+        if (!useGeminiHttp || greetedSessionRef.current || speakerMutedRef.current) return;
+        if (!(aiSettingsRef.current?.autoSpeakReplies ?? true)) return;
+        greetedSessionRef.current = true;
+        const greetText =
+          voiceLanguageRef.current === 'ta'
+            ? 'வணக்கம்! ஜெமினி லைவ் தயாராக உள்ளது. பேசுங்கள்!'
+            : 'Hello! Gemini Live is ready. Go ahead and speak!';
+        lastSpokenTextRef.current = greetText;
+        isLocalSpeakingRef.current = true;
+        setIsSpeaking(true);
+        speakCooldownUntilRef.current = Date.now() + 2600;
+        speakLocally(greetText, {
+          voiceURI: aiSettingsRef.current?.localVoiceURI || undefined,
+          rate: aiSettingsRef.current?.localVoiceRate ?? 1,
+          lang: voiceLanguageRef.current,
+          onStart: () => {
+            isLocalSpeakingRef.current = true;
+            setIsSpeaking(true);
+          },
+          onEnd: () => {
+            isLocalSpeakingRef.current = false;
+            setIsSpeaking(false);
+            speakCooldownUntilRef.current = Date.now() + 600;
+            scheduleLocalRecognitionRestart(350, { isNormalRestart: true });
+          },
+          onError: () => {
+            isLocalSpeakingRef.current = false;
+            setIsSpeaking(false);
+            speakCooldownUntilRef.current = Date.now() + 450;
+            scheduleLocalRecognitionRestart(350, { isNormalRestart: true });
+          },
+        });
+      };
 
       const rec = createSpeechRecognitionInstance(
-        voiceLanguageRef.current === 'ta' ? 'ta-IN' : 'en-US'
+        getSpeechRecognitionLocale(voiceLanguageRef.current),
+        { interimResults: true }
       );
       if (!rec) {
         setMicAvailable(false);
         appendTranscript(
           'system',
           useGeminiHttp
-            ? 'Gemini Live (HTTP Voice Mode) ready · Type commands below (browser mic input unavailable here).'
+            ? 'Gemini Live (Voice HTTP Mode) ready · Type commands below (browser mic input unavailable here).'
             : activeAiModeRef.current === 'ollama'
               ? `Ollama Brain active (${aiSettingsRef.current?.ollamaModel || 'local'}) · Type commands below (browser voice input unavailable here).`
               : 'Offline Local Voice ready (Zero API key) · Type any Tamil/English command below or test speaker replies.'
         );
+        speakInitialGreeting();
         return;
       }
 
@@ -723,15 +835,23 @@ export function LiveVoiceDrawer({
             isSpeechSynthesisBusy() ||
             Date.now() < speakCooldownUntilRef.current
           ) {
+            setInterimTranscript('');
             return;
           }
           const last = ev.results[ev.results.length - 1];
-          const transcript = last && last.isFinal ? last[0]?.transcript?.trim() : '';
-          if (!transcript) return;
-          if (isLikelySpeechEcho(transcript, lastSpokenTextRef.current)) {
+          const text = last?.[0]?.transcript?.trim() || '';
+          if (!text) return;
+          if (!last.isFinal) {
+            if (!isLikelySpeechEcho(text, lastSpokenTextRef.current)) {
+              setInterimTranscript(text);
+            }
             return;
           }
-          void processLocalOrOllamaPrompt(transcript);
+          setInterimTranscript('');
+          if (isLikelySpeechEcho(text, lastSpokenTextRef.current)) {
+            return;
+          }
+          void processLocalOrOllamaPrompt(text);
         };
         rec.onerror = (ev) => {
           const code = (ev?.error || '').toLowerCase();
@@ -751,27 +871,31 @@ export function LiveVoiceDrawer({
           if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
             recFatalErrorRef.current = true;
             setMicAvailable(false);
+            setInterimTranscript('');
             const msg = getSpeechErrorMessage(code, isTa);
             if (msg) appendTranscript('system', msg);
             return;
           }
           if (code === 'network') {
-            if (recRestartAttemptsRef.current >= 2) {
+            if (recRestartAttemptsRef.current >= 3) {
               recFatalErrorRef.current = true;
               setMicAvailable(false);
+              setInterimTranscript('');
               const msg = getSpeechErrorMessage(code, isTa);
               if (msg) appendTranscript('system', msg);
             }
             return;
           }
           const msg = getSpeechErrorMessage(code, isTa);
-          if (msg && recRestartAttemptsRef.current >= 2) {
+          if (msg && recRestartAttemptsRef.current >= 3) {
             recFatalErrorRef.current = true;
             setMicAvailable(false);
+            setInterimTranscript('');
             appendTranscript('system', msg);
           }
         };
         rec.onend = () => {
+          setInterimTranscript('');
           if (
             isVoiceActiveRef.current &&
             speechLoopActiveRef.current &&
@@ -780,35 +904,51 @@ export function LiveVoiceDrawer({
             !mutedRef.current &&
             !recFatalErrorRef.current
           ) {
-            scheduleLocalRecognitionRestart(350);
+            scheduleLocalRecognitionRestart(350, { isNormalRestart: true });
           }
         };
-        rec.start();
         recognitionRef.current = rec;
         setMicAvailable(true);
         appendTranscript(
           'system',
           useGeminiHttp
-            ? 'Gemini Live connected (Serverless Voice Mode — Tamil & English mic + spoken Gemini replies).'
+            ? 'Gemini Live connected (Voice HTTP Mode — Tamil & English mic + spoken Gemini replies).'
             : activeAiModeRef.current === 'ollama'
               ? `Ollama Local Brain (${aiSettingsRef.current?.ollamaModel || 'local'}) + Offline Voice active — zero API key required.`
               : 'Offline Local Voice active (Zero API key) — speak or type in Tamil & English.'
         );
+        if (useGeminiHttp) {
+          // Greet aloud first; recognition starts automatically right after greeting finishes so zero self-echo occurs
+          speakInitialGreeting();
+          if (!isLocalSpeakingRef.current) {
+            rec.start();
+          }
+        } else {
+          rec.start();
+        }
       } catch {
         recFatalErrorRef.current = true;
         setMicAvailable(false);
         appendTranscript(
           'system',
           useGeminiHttp
-            ? 'Gemini Live (Serverless Voice Mode) ready in Chat + Speaker mode.'
+            ? 'Gemini Live (Voice HTTP Mode) ready in Chat + Speaker mode.'
             : 'Offline Local Voice ready in Chat + Local Speaker mode (zero API key required).'
         );
       }
     },
-    [appendTranscript, processLocalOrOllamaPrompt, scheduleLocalRecognitionRestart, startWaveformLoop, stopSession]
+    [
+      appendTranscript,
+      attachWaveformOnlyMic,
+      getSpeechRecognitionLocale,
+      processLocalOrOllamaPrompt,
+      scheduleLocalRecognitionRestart,
+      startWaveformLoop,
+      stopSession,
+    ]
   );
 
-  const startLiveSession = useCallback(async () => {
+  const startLiveSession = useCallback(async (forceRecheckGemini = false) => {
     if (activeAiModeRef.current === 'local_voice' || activeAiModeRef.current === 'ollama') {
       startLocalVoiceSession(false);
       return;
@@ -820,19 +960,21 @@ export function LiveVoiceDrawer({
 
     // Check if persistent Express WebSocket server is reachable (AI Studio / local dev).
     // On Vercel serverless deployments, automatically use live turn-by-turn Gemini HTTP
-    // (/api/ai/live-command + browser SpeechRecognition + echo-safe TTS), or Offline Local Voice
-    // if GEMINI_API_KEY is not configured yet.
+    // (/api/ai/live-command + browser SpeechRecognition + echo-safe TTS), using the cached
+    // status check so we never hammer /api/ai/status on every click.
     const backendOk = await checkBackendAvailable();
     if (!backendOk) {
-      const geminiHttp = await checkGeminiHttpAvailable(true);
+      const geminiHttp = await checkGeminiHttpAvailable(forceRecheckGemini);
       if (geminiHttp.reachable && geminiHttp.geminiConfigured) {
+        setGeminiMissingKey(false);
         startLocalVoiceSession(true);
       } else {
+        setGeminiMissingKey(geminiHttp.reachable && !geminiHttp.geminiConfigured);
         startLocalVoiceSession(false);
         appendTranscript(
           'system',
           geminiHttp.reachable
-            ? 'Gemini API key is not set on this deployment yet (add GEMINI_API_KEY in Vercel Environment Variables and redeploy). Switched to Offline Local Voice for now.'
+            ? 'GEMINI_API_KEY is not set in Vercel Environment Variables yet. Add it & redeploy, then click "Recheck Gemini". Running Offline Local Voice for now.'
             : 'Serverless API unavailable on this host — switched automatically to Offline Local Voice (Tamil/English mic + local engine).'
         );
       }
@@ -957,14 +1099,16 @@ export function LiveVoiceDrawer({
 
       ws.onerror = () => {
         if (!readyRef.current) {
-          void checkGeminiHttpAvailable(true).then((geminiHttp) => {
+          void checkGeminiHttpAvailable(false).then((geminiHttp) => {
             if (geminiHttp.reachable && geminiHttp.geminiConfigured) {
+              setGeminiMissingKey(false);
               startLocalVoiceSession(true);
               appendTranscript(
                 'system',
-                'WebSocket unavailable — switched automatically to Gemini Live (HTTP Voice Mode).'
+                'WebSocket unavailable — switched automatically to Gemini Live (Voice HTTP Mode).'
               );
             } else {
+              setGeminiMissingKey(geminiHttp.reachable && !geminiHttp.geminiConfigured);
               startLocalVoiceSession(false);
               appendTranscript(
                 'system',
@@ -1305,14 +1449,25 @@ export function LiveVoiceDrawer({
                 onChange={(e) => {
                   const nextLang = e.target.value as VoiceLanguageCode;
                   voiceLanguageRef.current = nextLang;
-                  if (recognitionRef.current) {
-                    recognitionRef.current.lang = nextLang === 'ta' ? 'ta-IN' : 'en-US';
-                  }
+                  recLangFallbackUsedRef.current = false;
                   onVoiceLanguageChangeRef.current?.(nextLang);
+                  if (recognitionRef.current && speechLoopActiveRef.current) {
+                    recognitionRef.current.lang = getSpeechRecognitionLocale(nextLang);
+                    try {
+                      if (recognitionRef.current.abort) {
+                        recognitionRef.current.abort();
+                      } else {
+                        recognitionRef.current.stop();
+                      }
+                    } catch {
+                      // ignore
+                    }
+                    scheduleLocalRecognitionRestart(250, { isNormalRestart: true });
+                  }
                 }}
                 className="px-2 py-1 text-[11px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
               >
-                <option value="auto">Auto (EN / TA)</option>
+                <option value="auto">Auto (EN-IN / TA)</option>
                 <option value="ta">தமிழ் (ta-IN)</option>
                 <option value="en">English (en-US)</option>
               </select>
@@ -1326,6 +1481,53 @@ export function LiveVoiceDrawer({
           height={28}
           className="w-full h-7 rounded-md bg-slate-900/5 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
         />
+
+        {(isThinking || isSpeaking || interimTranscript) && (
+          <div
+            data-testid="live-voice-status-strip"
+            className="px-2.5 py-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-[11px] text-cyan-700 dark:text-cyan-200 flex items-center gap-2"
+          >
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
+            <span className="truncate">
+              {isThinking
+                ? 'Gemini is thinking...'
+                : isSpeaking
+                  ? 'Gemini is speaking...'
+                  : `Listening: "${interimTranscript}"`}
+            </span>
+          </div>
+        )}
+
+        {activeAiMode !== 'gemini' && serverGeminiReady && onSwitchAiMode && (
+          <button
+            type="button"
+            data-testid="switch-to-gemini-live-btn"
+            onClick={() => onSwitchAiMode('gemini')}
+            className="w-full px-3 py-1.5 rounded-lg bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/40 text-[11px] font-semibold text-violet-700 dark:text-violet-200 flex items-center justify-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Switch to Gemini Live Voice</span>
+          </button>
+        )}
+
+        {geminiMissingKey && activeAiMode === 'gemini' && (
+          <div
+            data-testid="live-voice-missing-key"
+            className="p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2"
+          >
+            <span className="leading-snug">
+              Add <code className="font-mono font-semibold">GEMINI_API_KEY</code> in Vercel Environment Variables &amp; redeploy for live Gemini voice.
+            </span>
+            <button
+              type="button"
+              data-testid="live-voice-recheck-gemini-btn"
+              onClick={() => void startLiveSession(true)}
+              className="px-2 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-semibold shrink-0"
+            >
+              Recheck
+            </button>
+          </div>
+        )}
 
         {errorMsg && (
           <div

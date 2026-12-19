@@ -97,7 +97,7 @@ import { TimeMachineDiffModal } from './components/TimeMachineDiffModal';
 import { UserProfileModal, type UserProfileData } from './components/UserProfileModal';
 import { CanvasZoomCommand, WorkspaceCanvas } from './components/WorkspaceCanvas';
 import { normalizeAssetPath, sanitizeAvatarUrl } from './engine/imageResolver';
-import { checkBackendAvailable, safeJsonFetch } from './lib/backendStatus';
+import { checkBackendAvailable, checkGeminiHttpAvailable, safeJsonFetch } from './lib/backendStatus';
 import { buildConnectedProjectZipBlob, triggerZipBlobDownload } from './engine/projectZipExporter';
 import { hardenDatabaseProject, runUnifiedFixAndHarden } from './engine/securityPentester';
 import {
@@ -569,6 +569,34 @@ export default function App() {
       autoSpeakReplies: true,
     };
   });
+  const [serverGeminiReady, setServerGeminiReady] = useState(false);
+
+  // Auto-detect server-configured Gemini once per session:
+  // If user has NOT explicitly chosen Offline/Ollama in Settings, automatically connect to
+  // Gemini Live so clicking the deployed link + Mic button speaks live with Gemini right away.
+  useEffect(() => {
+    let cancelled = false;
+    void checkGeminiHttpAvailable(false).then((info) => {
+      if (cancelled) return;
+      setServerGeminiReady(info.reachable && info.geminiConfigured);
+      if (info.reachable && info.geminiConfigured) {
+        let hasExplicitMode = false;
+        try {
+          hasExplicitMode = localStorage.getItem('jarvis_ai_mode_explicit_v1') === '1';
+        } catch {
+          hasExplicitMode = false;
+        }
+        if (!hasExplicitMode) {
+          setAiEngineSettings((prev) =>
+            prev.mode === 'gemini' ? prev : { ...prev, mode: 'gemini' }
+          );
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [voiceMicPos, setVoiceMicPos] = useState<{ x: number; y: number } | null>(() => {
     try {
       const raw = localStorage.getItem('jarvis_mic_pos_v1');
@@ -6141,9 +6169,18 @@ export default function App() {
         isPopupOpen={liveVoicePopupOpen}
         project={activeProject}
         aiSettings={aiEngineSettings}
+        serverGeminiReady={serverGeminiReady}
         previewContext={voicePreviewContext}
         voiceLanguage={voiceLanguage}
         onVoiceLanguageChange={setVoiceLanguage}
+        onSwitchAiMode={(nextMode) => {
+          try {
+            localStorage.setItem('jarvis_ai_mode_explicit_v1', '1');
+          } catch {
+            // ignore
+          }
+          setAiEngineSettings((prev) => ({ ...prev, mode: nextMode }));
+        }}
         onClosePopup={() => setLiveVoicePopupOpen(false)}
         onStatusChange={setLiveVoiceStatus}
         onExecuteVoiceTool={handleExecuteVoiceTool}
@@ -6248,6 +6285,11 @@ export default function App() {
         }}
         onClose={() => setAiSettingsModalOpen(false)}
         onSave={(next) => {
+          try {
+            localStorage.setItem('jarvis_ai_mode_explicit_v1', '1');
+          } catch {
+            // ignore
+          }
           setAiEngineSettings(next);
           const label =
             next.mode === 'ollama'

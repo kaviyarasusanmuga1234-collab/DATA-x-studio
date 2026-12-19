@@ -35,8 +35,10 @@ export default function handler(req: ApiRequestLike, res: ApiResponseLike): void
     ok: true,
     geminiConfigured,
     geminiModel: 'gemini-4-hydrogen',
+    fallbackModel: 'gemini-3.5-flash-lite',
     offlineVoiceSupported: true,
     defaultOllamaUrl: 'http://127.0.0.1:11434',
     runtime: 'vercel-serverless',
+    timestamp: new Date().toISOString(),
   });
 }

@@ -780,13 +780,16 @@ export function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | 
   >;
 }
 
-export function createSpeechRecognitionInstance(lang: 'ta-IN' | 'en-US' = 'en-US'): SpeechRecognitionLike | null {
+export function createSpeechRecognitionInstance(
+  lang: 'ta-IN' | 'en-IN' | 'en-US' = 'en-IN',
+  options?: { interimResults?: boolean }
+): SpeechRecognitionLike | null {
   const Ctor = getSpeechRecognitionCtor();
   if (!Ctor) return null;
   try {
     const rec = new Ctor();
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = options?.interimResults ?? false;
     rec.lang = lang;
     return rec;
   } catch {
