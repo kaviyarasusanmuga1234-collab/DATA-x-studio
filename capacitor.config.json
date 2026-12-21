@@ -1,0 +1,14 @@
+{
+  "appId": "com.schemapulse.studio",
+  "appName": "SchemaPulse Studio",
+  "webDir": "dist",
+  "backgroundColor": "#070912",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#070912",
+    "allowMixedContent": false
+  }
+}

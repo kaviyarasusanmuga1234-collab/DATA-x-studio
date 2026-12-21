@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SchemaPulse Studio</string>
+    <string name="title_activity_main">SchemaPulse Studio</string>
+    <string name="package_name">com.schemapulse.studio</string>
+    <string name="custom_url_scheme">com.schemapulse.studio</string>
+</resources>

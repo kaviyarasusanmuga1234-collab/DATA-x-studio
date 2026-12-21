@@ -22,7 +22,10 @@ function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   const mediaStandalone = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
   const iosStandalone = Boolean((window.navigator as { standalone?: boolean }).standalone);
-  return mediaStandalone || iosStandalone;
+  const capacitorNative = Boolean(
+    (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+  );
+  return mediaStandalone || iosStandalone || capacitorNative;
 }
 
 export function usePwaInstall() {
