@@ -31,6 +31,7 @@ interface CodeConverterPanelProps {
   selectedTableId: string | null;
   tailoredQueries?: string;
   onChangeDialect: (dialect: SqlDialect) => void;
+  mobileMode?: boolean;
 }
 
 type SqlSubView = 'full' | 'create' | 'insert' | 'select_join' | 'alter' | 'update_delete' | 'drop';
@@ -57,6 +58,7 @@ export function CodeConverterPanel({
   selectedTableId,
   tailoredQueries,
   onChangeDialect,
+  mobileMode = false,
 }: CodeConverterPanelProps) {
   const [format, setFormat] = useState<CodeFormat>('sql');
   const [sqlSubView, setSqlSubView] = useState<SqlSubView>('full');
@@ -64,6 +66,7 @@ export function CodeConverterPanel({
   const [showPreview, setShowPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const [convertSeed, setConvertSeed] = useState(0);
+  const [mobilePane, setMobilePane] = useState<'code' | 'runner'>('code');
 
   const selectedTable = useMemo(
     () => project.tables.find((t) => t.id === selectedTableId) ?? null,
@@ -166,13 +169,37 @@ export function CodeConverterPanel({
       className="h-full flex flex-col bg-white dark:bg-[#090E1A] text-slate-900 dark:text-slate-100"
     >
       {/* Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 mr-2">
-            <Code2 className="w-4 h-4 text-sky-500" />
-            <span className="text-xs font-semibold">Target Format</span>
+      <div
+        className={`flex flex-col gap-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70 ${
+          mobileMode ? 'px-3 py-2.5' : 'px-4 py-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between'
+        }`}
+      >
+        <div className={mobileMode ? 'space-y-2 min-w-0' : 'flex flex-wrap items-center gap-2'}>
+          <div className={mobileMode ? 'flex items-center justify-between gap-2' : 'flex items-center gap-1.5 mr-2'}>
+            <div className="flex items-center gap-1.5">
+              <Code2 className="w-4 h-4 text-sky-500 shrink-0" />
+              <span className="text-xs font-semibold">Target Format</span>
+            </div>
+            {selectedTable && mobileMode && (
+              <button
+                type="button"
+                data-testid="converter-scope-toggle"
+                onClick={() => setScopeSelectedOnly((v) => !v)}
+                className={`px-2 py-1 text-[10.5px] font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  scopeSelectedOnly
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {scopeSelectedOnly ? selectedTable.name : 'All Tables'}
+              </button>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800">
+          <div
+            className={`flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800 ${
+              mobileMode ? 'overflow-x-auto no-scrollbar' : 'flex-wrap'
+            }`}
+          >
             {FORMAT_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -193,12 +220,12 @@ export function CodeConverterPanel({
           </div>
 
           {format === 'sql' && (
-            <div className="flex items-center gap-2 ml-1">
+            <div className={mobileMode ? 'grid grid-cols-2 gap-1.5' : 'flex items-center gap-2 ml-1'}>
               <select
                 aria-label="SQL Dialect"
                 value={project.dialect}
                 onChange={(e) => onChangeDialect(e.target.value as SqlDialect)}
-                className="px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 min-w-0"
               >
                 <option value="sqlite">SQLite</option>
                 <option value="mysql">MySQL</option>
@@ -209,7 +236,7 @@ export function CodeConverterPanel({
                 aria-label="SQL Statement Group"
                 value={sqlSubView}
                 onChange={(e) => setSqlSubView(e.target.value as SqlSubView)}
-                className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 min-w-0"
               >
                 <option value="full">All Statements</option>
                 <option value="create">CREATE TABLE & INDEX</option>
@@ -222,7 +249,7 @@ export function CodeConverterPanel({
             </div>
           )}
 
-          {selectedTable && (
+          {selectedTable && !mobileMode && (
             <button
               type="button"
               data-testid="converter-scope-toggle"
@@ -238,29 +265,33 @@ export function CodeConverterPanel({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setConvertSeed((s) => s + 1)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-400 transition-colors whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Convert Code
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPreview((p) => !p)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-              showPreview
-                ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-violet-300'
-                : 'border-slate-300 dark:border-slate-700 hover:border-violet-400'
-            }`}
-          >
-            <Eye className="w-3.5 h-3.5" /> Live Preview
-          </button>
+        <div className={mobileMode ? 'grid grid-cols-2 gap-1.5' : 'flex items-center gap-2'}>
+          {!mobileMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => setConvertSeed((s) => s + 1)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-400 transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Convert Code
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPreview((p) => !p)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  showPreview
+                    ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                    : 'border-slate-300 dark:border-slate-700 hover:border-violet-400'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" /> Live Preview
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={handleCopy}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-400 transition-colors whitespace-nowrap shrink-0"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 hover:border-sky-400 transition-colors whitespace-nowrap"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? 'Copied' : 'Copy Code'}
@@ -268,33 +299,70 @@ export function CodeConverterPanel({
           <button
             type="button"
             onClick={handleDownload}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-sky-600 text-white hover:bg-sky-500 transition-colors whitespace-nowrap shrink-0"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-sky-600 text-white hover:bg-sky-500 transition-colors whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" /> Download Code
+            <Download className="w-3.5 h-3.5" /> Download
           </button>
         </div>
+
+        {/* Mobile Segmented Switcher: Code vs Query Runner */}
+        {mobileMode && (
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => setMobilePane('code')}
+              className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
+                mobilePane === 'code'
+                  ? 'bg-white dark:bg-[#192038] text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Generated Code
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobilePane('runner');
+                if (format === 'html') setShowPreview(true);
+              }}
+              className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
+                mobilePane === 'runner'
+                  ? 'bg-white dark:bg-[#192038] text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {format === 'html' ? 'Live Preview' : 'SQL Runner'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Split: Generated Code + Live Preview / Live SQL Query Runner */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
+      <div
+        className={`flex-1 min-h-0 ${
+          mobileMode
+            ? 'flex flex-col'
+            : 'grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800'
+        }`}
+      >
         {/* Left: Generated Code Output */}
-        <div className="flex flex-col min-h-0">
+        <div className={mobileMode && mobilePane !== 'code' ? 'hidden' : 'flex-1 flex flex-col min-h-0'}>
           <div className="flex items-center justify-between px-4 py-2 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-            <span>{converted.label}</span>
-            <span className="font-mono tabular-nums">
+            <span className="truncate">{converted.label}</span>
+            <span className="font-mono tabular-nums shrink-0 ml-2">
               {converted.code.split('\n').length} lines
             </span>
           </div>
           <pre
             data-testid="generated-code-output"
-            className="flex-1 p-4 overflow-auto text-xs font-mono leading-relaxed text-slate-800 dark:text-sky-100 bg-slate-50 dark:bg-[#060911]"
+            className="flex-1 p-3.5 overflow-auto text-[11.5px] font-mono leading-relaxed text-slate-800 dark:text-sky-100 bg-slate-50 dark:bg-[#060911]"
           >
             <code>{converted.code}</code>
           </pre>
         </div>
 
         {/* Right: Live Preview or Live SQLite Query Runner */}
-        <div className="flex flex-col min-h-0">
+        <div className={mobileMode && mobilePane !== 'runner' ? 'hidden' : 'flex-1 flex flex-col min-h-0'}>
           {showPreview && format === 'html' ? (
             <div className="flex flex-col h-full">
               <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-violet-600 dark:text-violet-300">

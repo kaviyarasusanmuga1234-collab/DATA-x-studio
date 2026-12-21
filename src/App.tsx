@@ -49,6 +49,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Sun,
   TerminalSquare,
@@ -71,10 +72,12 @@ import { DataFlowCanvas } from './components/DataFlowCanvas';
 import { ErdLegendModal } from './components/ErdLegendModal';
 import { HackerSecurityTeamModal } from './components/HackerSecurityTeamModal';
 import { IndexManagerDrawer } from './components/IndexManagerDrawer';
+import { InstallAppModal } from './components/InstallAppModal';
 import { LiveLinkModal } from './components/LiveLinkModal';
 import { LivePreviewSplitView } from './components/LivePreviewSplitView';
 import { LiveVoiceDrawer, type LiveVoiceStatus } from './components/LiveVoiceDrawer';
 import { McpControlModal } from './components/McpControlModal';
+import { MobileStudioShell } from './components/MobileStudioShell';
 import {
   AddImageModal,
   AiConnectionsModal,
@@ -96,6 +99,7 @@ import { SafeImage } from './components/SafeImage';
 import { TimeMachineDiffModal } from './components/TimeMachineDiffModal';
 import { UserProfileModal, type UserProfileData } from './components/UserProfileModal';
 import { CanvasZoomCommand, WorkspaceCanvas } from './components/WorkspaceCanvas';
+import { usePwaInstall } from './hooks/usePwaInstall';
 import { normalizeAssetPath, sanitizeAvatarUrl } from './engine/imageResolver';
 import { checkBackendAvailable, checkGeminiHttpAvailable, safeJsonFetch } from './lib/backendStatus';
 import { buildConnectedProjectZipBlob, triggerZipBlobDownload } from './engine/projectZipExporter';
@@ -527,6 +531,38 @@ export default function App() {
   const [aiAgentModalOpen, setAiAgentModalOpen] = useState(false);
   const [aiAgentRunning, setAiAgentRunning] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [uiModeOverride, setUiModeOverride] = useState<'auto' | 'mobile' | 'desktop'>('auto');
+  const pwaInstall = usePwaInstall();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsCompactViewport(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const view = params.get('view');
+      if (view === 'designer' || view === 'dataflow' || view === 'converter' || view === 'livepreview') {
+        setActiveView(view);
+      }
+    } catch {
+      // ignore invalid query params
+    }
+  }, []);
+
+  const useMobileUi = uiModeOverride === 'mobile' || (uiModeOverride === 'auto' && isCompactViewport);
+  const isMobilePreviewFrame = uiModeOverride === 'mobile' && !isCompactViewport;
+
   const [aiSettingsModalOpen, setAiSettingsModalOpen] = useState(false);
   const [aiSettingsInitialTab, setAiSettingsInitialTab] = useState<'account' | 'ai' | 'voice'>('ai');
   const [quickTextChatOpen, setQuickTextChatOpen] = useState(false);
@@ -3492,8 +3528,323 @@ export default function App() {
     [applyVoiceExecutionResult]
   );
 
+  const workspaceCanvasNode = (
+              <ReactFlowProvider>
+                <WorkspaceCanvas
+                  project={filteredProjectForCanvas}
+                  theme={theme}
+                  selectedTableId={selectedTableId}
+                  selectedTableIds={selectedTableIds}
+                  selectedColumnId={selectedColumnId}
+                  selectedRelationshipId={selectedRelationshipId}
+                  connectingFrom={connectingFrom}
+                  searchQuery={searchQuery}
+                  fkConnectedOnly={fkConnectedOnly}
+                  onDisableFkFilter={() => setFkConnectedOnly(false)}
+                  onOpenErdLegend={() => setErdLegendModalOpen(true)}
+                  flashingRowIds={flashingRowIds}
+                  showMiniMap={showMiniMap}
+                  onToggleMiniMap={() => setShowMiniMap((v) => !v)}
+                  zoomCommand={zoomCommand}
+                  onZoomStateChange={(pct, isFit) => {
+                    setCanvasZoomPercent(pct);
+                    setCanvasFitActive(isFit);
+                  }}
+                  detectedRelationships={detectedRelationships}
+                  onApplyDetectedRelationship={handleApplyDetected}
+                  bannerMessage={bannerMessage}
+                  onDismissBanner={() => setBannerMessage(null)}
+                  onSelectTable={(id, additive) => {
+                    ensureTableOptimalWidth(id);
+                    if (!id) {
+                      setSelectedTableIds([]);
+                      setSelectedColumnId(null);
+                      setSelectedRelationshipId(null);
+                      return;
+                    }
+                    setSelectedRelationshipId(null);
+                    if (additive) {
+                      setSelectedTableIds((prev) =>
+                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                      );
+                    } else {
+                      setSelectedTableIds([id]);
+                    }
+                    const t = activeProject.tables.find((x) => x.id === id);
+                    if (t && !t.columns.some((c) => c.id === selectedColumnId)) {
+                      setSelectedColumnId(t.columns[0]?.id ?? null);
+                    }
+                  }}
+                  onSelectColumn={(tId, cId) => {
+                    ensureTableOptimalWidth(tId);
+                    setSelectedTableId(tId);
+                    setSelectedColumnId(cId);
+                    setSelectedRelationshipId(null);
+                  }}
+                  onSelectRelationship={(rId) => {
+                    setSelectedRelationshipId(rId);
+                    if (rId) {
+                      setSelectedTableId(null);
+                      setSelectedColumnId(null);
+                    }
+                  }}
+                  onUpdateTablePosition={handleUpdateTablePosition}
+                  onResizeTable={(tId, width, height) => {
+                    manuallyResizedTableIdsRef.current.add(tId);
+                    handleUpdateTable(tId, { width, height });
+                  }}
+                  onAddColumn={handleAddColumn}
+                  onAddRow={handleAddRow}
+                  onDeleteRow={handleDeleteRow}
+                  onUpdateCell={handleUpdateCell}
+                  onRenameTable={(tId, name) => handleUpdateTable(tId, { name })}
+                  onRenameColumn={(tId, cId, name) =>
+                    handleUpdateColumn(tId, cId, { name })
+                  }
+                  onTableContextMenu={(e, tableId) => {
+                    ensureTableOptimalWidth(tableId);
+                    setSelectedTableId(tableId);
+                    setContextMenu({ kind: 'table', x: e.clientX, y: e.clientY, tableId });
+                  }}
+                  onColumnContextMenu={(e, tableId, columnId, rowId) => {
+                    ensureTableOptimalWidth(tableId);
+                    setSelectedTableId(tableId);
+                    setSelectedColumnId(columnId);
+                    setContextMenu({
+                      kind: 'column',
+                      x: e.clientX,
+                      y: e.clientY,
+                      tableId,
+                      columnId,
+                      rowId,
+                    });
+                  }}
+                  onColumnLinkClick={handleColumnLinkClick}
+                  onOpenAddImage={(tableId, columnId, rowId) => {
+                    setSelectedTableId(tableId);
+                    setSelectedColumnId(columnId);
+                    setAddImageModalTarget({ tableId, columnId, rowId });
+                  }}
+                  onExportTable={handleExportSingleTable}
+                  onFixBannerError={handleQuickFixProcessError}
+                  onOpenAiAgent={() => setAiAgentModalOpen(true)}
+                  onConnectColumns={(sT, sC, tT, tC) =>
+                    handleCreateRelationship(sT, sC, tT, tC, 'one-to-many', 'RESTRICT', true)
+                  }
+                  onDropComponent={(compType, position, templateId) => {
+                    if (compType === 'create_table') {
+                      handleCreateTableAt(position);
+                    } else if (compType === 'template' && templateId) {
+                      import('./engine/schemaPresets').then(({ TABLE_TEMPLATES }) => {
+                        const tpl = TABLE_TEMPLATES.find((t) => t.id === templateId);
+                        if (tpl) handleApplyTemplate(tpl, position);
+                      });
+                    }
+                  }}
+                  onCancelConnectMode={() => setConnectingFrom(null)}
+                  onNodeDragStopResolve={handleNodeDragStopResolve}
+                  onDeleteSelectedTables={handleDeleteSelectedTables}
+                  menuBarOpen={menuBarOpen}
+                  onShowMenuBar={() => setMenuBarOpen(true)}
+                  leftSidebarOpen={leftSidebarOpen}
+                  onShowLeftSidebar={() => setLeftSidebarOpen(true)}
+                  rightSidebarOpen={rightSidebarOpen}
+                  onShowRightSidebar={() => setRightSidebarOpen(true)}
+                  hideDesktopControls={useMobileUi}
+                />
+              </ReactFlowProvider>
+  );
+
+  const dataFlowNode = (
+          <DataFlowCanvas
+            project={activeProject}
+            theme={theme}
+            onOpenTableInDesigner={(tId) => {
+              setSelectedTableId(tId);
+              setActiveModule('ALL');
+              setActiveView('designer');
+            }}
+          />
+  );
+
+  const livePreviewNode = (
+          <LivePreviewSplitView
+            project={activeProject}
+            analyzedFiles={analyzedFiles}
+            flashingRowIds={flashingRowIdsSet}
+            onSelectTable={(tId) => setSelectedTableId(tId)}
+            onInsertLiveRow={handleInsertLiveRowFromPreview}
+            onSyncLiveRow={handleSyncLiveRowFromPreview}
+            onAddNamedTable={handleCreateNamedTableInPreview}
+            onUpdateTable={handleUpdateTable}
+            onDeleteTable={handleDeleteTable}
+            onAddNamedColumn={handleAddNamedColumn}
+            onUpdateColumn={handleUpdateColumn}
+            onDeleteColumn={handleDeleteColumn}
+            onAddRow={handleAddRow}
+            onUpdateCell={handleUpdateCell}
+            onDeleteRow={handleDeleteRow}
+            onAddPreviewWire={handleAddPreviewWire}
+            onDeletePreviewWire={handleDeletePreviewWire}
+            onImportFiles={(files) => {
+              void handleImportFolder(files);
+            }}
+            onImportSingleFile={(file) => {
+              handleImportFile(file);
+            }}
+            onDeleteImportedFile={handleDeleteImportedFile}
+            onClearImportedFiles={handleClearImportedFiles}
+            onFixAndSecure={handleFixAndSecure}
+            onExportProjectZip={handleExportProjectZip}
+            onAnchorsRegistryChange={setPreviewAnchorsRegistry}
+            externalLiveTestRequest={externalLiveTestRequest}
+            externalConnectWireRequest={externalConnectWireRequest}
+            onOpenLiveLinkModal={() => {
+              setLiveLinkModalInitialMode('page-link');
+              setLiveLinkModalOpen(true);
+            }}
+          />
+  );
+
+  const codeConverterNode = (
+          <CodeConverterPanel
+            project={activeProject}
+            selectedTableId={selectedTableId}
+            tailoredQueries={tailoredQueries}
+            onChangeDialect={(dialect) => commitProjectChange((p) => ({ ...p, dialect }))}
+            mobileMode={useMobileUi}
+          />
+  );
+
+  const mobileShellContent = (
+    <MobileStudioShell
+      projects={projects}
+      activeProject={activeProject}
+      selectedTableId={selectedTableId}
+      theme={theme}
+      saveFeedback={saveFeedback}
+      schemaHealth={schemaHealth}
+      validationIssues={validationIssues}
+      isInstalled={pwaInstall.isInstalled}
+      canPromptInstall={pwaInstall.canPromptInstall}
+      liveVoiceActive={liveVoiceActive}
+      isPreviewFrame={isMobilePreviewFrame}
+      activeView={activeView}
+      canvasZoomPercent={canvasZoomPercent}
+      canvasSlot={workspaceCanvasNode}
+      dataflowSlot={dataFlowNode}
+      codeSlot={codeConverterNode}
+      previewSlot={livePreviewNode}
+      onSyncActiveView={(v) => setActiveView(v)}
+      onSelectProject={(projectId) => {
+        setActiveProjectId(projectId);
+        const found = projects.find((p) => p.id === projectId);
+        setSelectedTableIds(found?.tables[0]?.id ? [found.tables[0].id] : []);
+        setSelectedColumnId(found?.tables[0]?.columns[0]?.id ?? null);
+        setSelectedRelationshipId(null);
+      }}
+      onCreateNewProject={handleOpenNewTab}
+      onChangeDialect={(dialect) => commitProjectChange((p) => ({ ...p, dialect }))}
+      onSelectTable={(tId) => setSelectedTableId(tId)}
+      onAddTable={() => handleCreateTableAt()}
+      onUpdateTable={(tId, patch) => {
+        if (patch.width !== undefined || patch.height !== undefined) {
+          manuallyResizedTableIdsRef.current.add(tId);
+        }
+        handleUpdateTable(tId, patch);
+      }}
+      onDeleteTable={handleDeleteTable}
+      onAddColumn={handleAddColumn}
+      onUpdateColumn={handleUpdateColumn}
+      onDeleteColumn={handleDeleteColumn}
+      onAddRow={handleAddRow}
+      onUpdateCell={handleUpdateCell}
+      onDeleteRow={handleDeleteRow}
+      onDeleteRelationship={(relId) => {
+        commitProjectChange((p) => ({
+          ...p,
+          relationships: p.relationships.filter((r) => r.id !== relId),
+        }));
+        setSelectedRelationshipId(null);
+      }}
+      onOpenForeignKeyModal={(tId, cId) => setFkModalTarget({ tableId: tId, columnId: cId })}
+      onZoomCommand={(type) => dispatchZoomCommand(type)}
+      onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+      onSave={() => { void handleSaveManual(); }}
+      onDownloadSql={handleDownloadFullSql}
+      onExportPdf={() => { void handleExportDiagramPdf(); }}
+      onExportZip={() => { void handleExportProjectZip(); }}
+      onExportTable={handleExportSingleTable}
+      onImportFileClick={() => fileInputRef.current?.click()}
+      onOpenInstallModal={() => setInstallModalOpen(true)}
+      onOpenQrDownload={() => setQrModalOpen(true)}
+      onOpenAiSchema={() => setAiModalOpen(true)}
+      onOpenAiErrorFixer={() => setAiAgentModalOpen(true)}
+      onOpenProjectBrain={() => {
+        setProjectIntelTab('brain');
+        setProjectIntelOpen(true);
+      }}
+      onOpenPentester={() => setHackerModalOpen(true)}
+      onOpenTimeMachine={() => setTimeMachineOpen(true)}
+      onOpenPerfLab={() => setPerfModalOpen(true)}
+      onOpenMcpCenter={() => setMcpModalOpen(true)}
+      onOpenIndexDrawer={() => setShowIndexDrawer(true)}
+      onOpenAiSettings={() => {
+        setAiSettingsInitialTab('ai');
+        setAiSettingsModalOpen(true);
+      }}
+      onOpenProfile={() => setUserProfileModalOpen(true)}
+      onOpenTextChat={() => setQuickTextChatOpen(true)}
+      onToggleVoice={() => {
+        if (liveVoiceActive) {
+          setLiveVoiceActive(false);
+          setLiveVoicePopupOpen(false);
+        } else {
+          setLiveVoiceActive(true);
+          setLiveVoicePopupOpen(true);
+        }
+      }}
+      onSwitchToDesktop={() => setUiModeOverride('desktop')}
+      onOpenValidation={handleOpenValidationPanel}
+    />
+  );
+
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-[#070912] text-slate-900 dark:text-slate-100">
+      {useMobileUi ? (
+        isMobilePreviewFrame ? (
+          <div
+            data-testid="mobile-preview-stage"
+            className="app-h-screen w-screen flex flex-col items-center justify-center bg-slate-200 dark:bg-[#04060d] p-4 gap-3 overflow-hidden"
+          >
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 dark:bg-[#0E1220]/95 border border-slate-300 dark:border-white/10 shadow-lg text-xs">
+              <Smartphone className="w-3.5 h-3.5 text-violet-500" />
+              <span className="font-semibold">Mobile App Preview</span>
+              <span className="text-slate-400">· 390×844</span>
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(true)}
+                className="ml-1 px-2.5 py-1 rounded-full bg-violet-600 text-white font-semibold hover:bg-violet-500 transition-colors"
+              >
+                Install on Phone
+              </button>
+              <button
+                type="button"
+                onClick={() => setUiModeOverride('desktop')}
+                className="px-2.5 py-1 rounded-full border border-slate-300 dark:border-white/15 font-medium hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+              >
+                Exit Preview
+              </button>
+            </div>
+            <div className="relative w-[390px] max-w-full flex-1 max-h-[844px] rounded-[42px] border-[10px] border-slate-900 dark:border-[#1a2035] bg-black shadow-2xl overflow-hidden">
+              {mobileShellContent}
+            </div>
+          </div>
+        ) : (
+          mobileShellContent
+        )
+      ) : (
+        <>
       {/* Pinned Top-Right User Profile & Movable Voice Communication Control */}
       <div
         data-testid="pinned-topright-controls"
@@ -4186,6 +4537,17 @@ export default function App() {
                 className="h-7 w-7 flex items-center justify-center rounded-lg border border-sky-500/50 bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition-colors shrink-0"
               >
                 <QrCode className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                data-testid="topbar-mobile-app-btn"
+                onClick={() => setInstallModalOpen(true)}
+                aria-label="Mobile App UI and Install on Phone"
+                title="Mobile App UI & Install on Phone (PWA)"
+                className="h-7 w-7 flex items-center justify-center rounded-lg border border-violet-500/50 bg-violet-500/12 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition-colors shrink-0"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
               </button>
 
               <button
@@ -5287,129 +5649,7 @@ export default function App() {
           {/* Center Workspace + Optional Live SQL Dock */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
             <div ref={canvasExportRef} className="flex-1 min-h-0 flex">
-              <ReactFlowProvider>
-                <WorkspaceCanvas
-                  project={filteredProjectForCanvas}
-                  theme={theme}
-                  selectedTableId={selectedTableId}
-                  selectedTableIds={selectedTableIds}
-                  selectedColumnId={selectedColumnId}
-                  selectedRelationshipId={selectedRelationshipId}
-                  connectingFrom={connectingFrom}
-                  searchQuery={searchQuery}
-                  fkConnectedOnly={fkConnectedOnly}
-                  onDisableFkFilter={() => setFkConnectedOnly(false)}
-                  onOpenErdLegend={() => setErdLegendModalOpen(true)}
-                  flashingRowIds={flashingRowIds}
-                  showMiniMap={showMiniMap}
-                  onToggleMiniMap={() => setShowMiniMap((v) => !v)}
-                  zoomCommand={zoomCommand}
-                  onZoomStateChange={(pct, isFit) => {
-                    setCanvasZoomPercent(pct);
-                    setCanvasFitActive(isFit);
-                  }}
-                  detectedRelationships={detectedRelationships}
-                  onApplyDetectedRelationship={handleApplyDetected}
-                  bannerMessage={bannerMessage}
-                  onDismissBanner={() => setBannerMessage(null)}
-                  onSelectTable={(id, additive) => {
-                    ensureTableOptimalWidth(id);
-                    if (!id) {
-                      setSelectedTableIds([]);
-                      setSelectedColumnId(null);
-                      setSelectedRelationshipId(null);
-                      return;
-                    }
-                    setSelectedRelationshipId(null);
-                    if (additive) {
-                      setSelectedTableIds((prev) =>
-                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                      );
-                    } else {
-                      setSelectedTableIds([id]);
-                    }
-                    const t = activeProject.tables.find((x) => x.id === id);
-                    if (t && !t.columns.some((c) => c.id === selectedColumnId)) {
-                      setSelectedColumnId(t.columns[0]?.id ?? null);
-                    }
-                  }}
-                  onSelectColumn={(tId, cId) => {
-                    ensureTableOptimalWidth(tId);
-                    setSelectedTableId(tId);
-                    setSelectedColumnId(cId);
-                    setSelectedRelationshipId(null);
-                  }}
-                  onSelectRelationship={(rId) => {
-                    setSelectedRelationshipId(rId);
-                    if (rId) {
-                      setSelectedTableId(null);
-                      setSelectedColumnId(null);
-                    }
-                  }}
-                  onUpdateTablePosition={handleUpdateTablePosition}
-                  onResizeTable={(tId, width, height) => {
-                    manuallyResizedTableIdsRef.current.add(tId);
-                    handleUpdateTable(tId, { width, height });
-                  }}
-                  onAddColumn={handleAddColumn}
-                  onAddRow={handleAddRow}
-                  onDeleteRow={handleDeleteRow}
-                  onUpdateCell={handleUpdateCell}
-                  onRenameTable={(tId, name) => handleUpdateTable(tId, { name })}
-                  onRenameColumn={(tId, cId, name) =>
-                    handleUpdateColumn(tId, cId, { name })
-                  }
-                  onTableContextMenu={(e, tableId) => {
-                    ensureTableOptimalWidth(tableId);
-                    setSelectedTableId(tableId);
-                    setContextMenu({ kind: 'table', x: e.clientX, y: e.clientY, tableId });
-                  }}
-                  onColumnContextMenu={(e, tableId, columnId, rowId) => {
-                    ensureTableOptimalWidth(tableId);
-                    setSelectedTableId(tableId);
-                    setSelectedColumnId(columnId);
-                    setContextMenu({
-                      kind: 'column',
-                      x: e.clientX,
-                      y: e.clientY,
-                      tableId,
-                      columnId,
-                      rowId,
-                    });
-                  }}
-                  onColumnLinkClick={handleColumnLinkClick}
-                  onOpenAddImage={(tableId, columnId, rowId) => {
-                    setSelectedTableId(tableId);
-                    setSelectedColumnId(columnId);
-                    setAddImageModalTarget({ tableId, columnId, rowId });
-                  }}
-                  onExportTable={handleExportSingleTable}
-                  onFixBannerError={handleQuickFixProcessError}
-                  onOpenAiAgent={() => setAiAgentModalOpen(true)}
-                  onConnectColumns={(sT, sC, tT, tC) =>
-                    handleCreateRelationship(sT, sC, tT, tC, 'one-to-many', 'RESTRICT', true)
-                  }
-                  onDropComponent={(compType, position, templateId) => {
-                    if (compType === 'create_table') {
-                      handleCreateTableAt(position);
-                    } else if (compType === 'template' && templateId) {
-                      import('./engine/schemaPresets').then(({ TABLE_TEMPLATES }) => {
-                        const tpl = TABLE_TEMPLATES.find((t) => t.id === templateId);
-                        if (tpl) handleApplyTemplate(tpl, position);
-                      });
-                    }
-                  }}
-                  onCancelConnectMode={() => setConnectingFrom(null)}
-                  onNodeDragStopResolve={handleNodeDragStopResolve}
-                  onDeleteSelectedTables={handleDeleteSelectedTables}
-                  menuBarOpen={menuBarOpen}
-                  onShowMenuBar={() => setMenuBarOpen(true)}
-                  leftSidebarOpen={leftSidebarOpen}
-                  onShowLeftSidebar={() => setLeftSidebarOpen(true)}
-                  rightSidebarOpen={rightSidebarOpen}
-                  onShowRightSidebar={() => setRightSidebarOpen(true)}
-                />
-              </ReactFlowProvider>
+              {workspaceCanvasNode}
             </div>
 
             <IndexManagerDrawer
@@ -5684,63 +5924,15 @@ export default function App() {
         </div>
       ) : activeView === 'dataflow' ? (
         <div className="flex-1 min-h-0 flex overflow-hidden">
-          <DataFlowCanvas
-            project={activeProject}
-            theme={theme}
-            onOpenTableInDesigner={(tId) => {
-              setSelectedTableId(tId);
-              setActiveModule('ALL');
-              setActiveView('designer');
-            }}
-          />
+          {dataFlowNode}
         </div>
       ) : activeView === 'livepreview' ? (
         <div className="flex-1 min-h-0 flex overflow-hidden">
-          <LivePreviewSplitView
-            project={activeProject}
-            analyzedFiles={analyzedFiles}
-            flashingRowIds={flashingRowIdsSet}
-            onSelectTable={(tId) => setSelectedTableId(tId)}
-            onInsertLiveRow={handleInsertLiveRowFromPreview}
-            onSyncLiveRow={handleSyncLiveRowFromPreview}
-            onAddNamedTable={handleCreateNamedTableInPreview}
-            onUpdateTable={handleUpdateTable}
-            onDeleteTable={handleDeleteTable}
-            onAddNamedColumn={handleAddNamedColumn}
-            onUpdateColumn={handleUpdateColumn}
-            onDeleteColumn={handleDeleteColumn}
-            onAddRow={handleAddRow}
-            onUpdateCell={handleUpdateCell}
-            onDeleteRow={handleDeleteRow}
-            onAddPreviewWire={handleAddPreviewWire}
-            onDeletePreviewWire={handleDeletePreviewWire}
-            onImportFiles={(files) => {
-              void handleImportFolder(files);
-            }}
-            onImportSingleFile={(file) => {
-              handleImportFile(file);
-            }}
-            onDeleteImportedFile={handleDeleteImportedFile}
-            onClearImportedFiles={handleClearImportedFiles}
-            onFixAndSecure={handleFixAndSecure}
-            onExportProjectZip={handleExportProjectZip}
-            onAnchorsRegistryChange={setPreviewAnchorsRegistry}
-            externalLiveTestRequest={externalLiveTestRequest}
-            externalConnectWireRequest={externalConnectWireRequest}
-            onOpenLiveLinkModal={() => {
-              setLiveLinkModalInitialMode('page-link');
-              setLiveLinkModalOpen(true);
-            }}
-          />
+          {livePreviewNode}
         </div>
       ) : (
         <div className="flex-1 min-h-0 overflow-hidden">
-          <CodeConverterPanel
-            project={activeProject}
-            selectedTableId={selectedTableId}
-            tailoredQueries={tailoredQueries}
-            onChangeDialect={(dialect) => commitProjectChange((p) => ({ ...p, dialect }))}
-          />
+          {codeConverterNode}
         </div>
       )}
 
@@ -5755,6 +5947,8 @@ export default function App() {
           handleOpenValidationPanel();
         }}
       />
+        </>
+      )}
 
       {/* Interactive UI Component Adjuster Popover */}
       {uiAdjusterOpen && (
@@ -6324,6 +6518,36 @@ export default function App() {
         project={activeProject}
         onClose={() => setQrModalOpen(false)}
       />
+
+      <InstallAppModal
+        isOpen={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        canPromptInstall={pwaInstall.canPromptInstall}
+        isInstalled={pwaInstall.isInstalled}
+        platform={pwaInstall.platform}
+        onPromptInstall={pwaInstall.promptInstall}
+        onOpenMobilePreview={() => setUiModeOverride('mobile')}
+        onOpenQrDownload={() => setQrModalOpen(true)}
+      />
+
+      {useMobileUi && (
+        <input
+          id="mobile-studio-import-file-input"
+          name="mobileImportProjectFile"
+          ref={fileInputRef}
+          type="file"
+          accept=".html,.htm,.tsx,.jsx,.css,.js,.ts,.csv,.json,.sql,.txt"
+          aria-label="Import schema or code file"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              handleImportFile(file);
+              e.target.value = '';
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

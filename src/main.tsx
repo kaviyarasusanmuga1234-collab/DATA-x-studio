@@ -25,3 +25,15 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </ErrorBoundary>
 );
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    const isLocalhost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname === '[::1]';
+    if (window.location.protocol === 'https:' || isLocalhost) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  });
+}

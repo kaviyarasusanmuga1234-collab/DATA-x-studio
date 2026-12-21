@@ -110,6 +110,7 @@ interface WorkspaceCanvasProps {
   onShowLeftSidebar: () => void;
   rightSidebarOpen: boolean;
   onShowRightSidebar: () => void;
+  hideDesktopControls?: boolean;
 }
 
 export function WorkspaceCanvas({
@@ -162,6 +163,7 @@ export function WorkspaceCanvas({
   onShowLeftSidebar,
   rightSidebarOpen,
   onShowRightSidebar,
+  hideDesktopControls = false,
 }: WorkspaceCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition, fitView, zoomTo } = useReactFlow();
@@ -640,6 +642,7 @@ export function WorkspaceCanvas({
           />
 
           {/* Floating Bottom-Left Zoom Capsule (matching Jarvis Code Studio [ Map | - | 22% | + | Fit ]) */}
+          {!hideDesktopControls && (
           <Panel
             position="bottom-left"
             data-export-ignore="true"
@@ -707,8 +710,10 @@ export function WorkspaceCanvas({
               )}
             </button>
           </Panel>
+          )}
 
           {/* Toggleable Minimap Overlay + Floating Bottom-Right ERD Legend Capsule */}
+          {!hideDesktopControls && (
           <Panel
             position="bottom-right"
             data-export-ignore="true"
@@ -830,6 +835,7 @@ export function WorkspaceCanvas({
               </button>
             </div>
           </Panel>
+          )}
         </ReactFlow>
 
         {project.tables.length === 0 ? (
